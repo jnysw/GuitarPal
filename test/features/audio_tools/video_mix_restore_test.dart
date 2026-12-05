@@ -11,8 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:guitar_pal/core/database/app_database.dart';
 import 'package:guitar_pal/core/database/database_providers.dart';
-import 'package:guitar_pal/domain/practice_source/practice_source.dart'
-    as domain;
+import 'package:guitar_pal/domain/practice_source/practice_source.dart' as domain;
 import 'package:guitar_pal/features/audio_tools/algorithm_providers.dart';
 import 'package:guitar_pal/features/audio_tools/data/algorithm_stem_store.dart';
 import 'package:guitar_pal/features/audio_tools/data/algorithm_task_repository.dart';
@@ -22,6 +21,7 @@ import 'package:guitar_pal/features/audio_tools/domain/legacy_algorithm_models.d
 import 'package:guitar_pal/features/audio_tools/domain/stem_mix_settings.dart';
 import 'package:guitar_pal/features/audio_tools/domain/video_analysis_binding.dart';
 import 'package:guitar_pal/features/audio_tools/domain/video_mix_selection.dart';
+import 'package:guitar_pal/features/player/widgets/video_analysis_activity.dart';
 import 'package:guitar_pal/features/player/widgets/video_analysis_panel.dart';
 import 'package:guitar_pal/media/playback/local_video_playback_controller.dart';
 import 'package:guitar_pal/media/playback/loop_controller.dart';
@@ -34,8 +34,11 @@ void main() {
     (tester) async {
       final f = (await tester.runAsync(_Fixture.create))!;
       final requests = <String>[];
+      final activity = <VideoAnalysisActivity?>[];
       final downloading = _DownloadStore(f.root, requests);
       f.store = downloading;
+      var openActivityRevision = 0;
+      late StateSetter update;
       try {
         await tester.runAsync(() async {
           await File('${f.root.path}/video_workspace/source.json').delete();
@@ -44,7 +47,18 @@ void main() {
           }
         });
         await f.controller.play();
-        await f.show(tester);
+        await f.show(
+          tester,
+          builder: (_) => StatefulBuilder(
+            builder: (_, setState) {
+              update = setState;
+              return f.panel(
+                onActivityChanged: activity.add,
+                openActivityRevision: openActivityRevision,
+              );
+            },
+          ),
+        );
         await tester.tap(find.text('和弦与分轨'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('分轨').first);
@@ -88,8 +102,19 @@ void main() {
         expect(downloading.error, isNull, reason: '${downloading.stack}');
         expect(f.controller.isPlaying, isTrue);
         expect(f.bridge.loadCount, 0);
+        expect(
+          activity.last?.stage,
+          VideoAnalysisActivityStage.tracksDownloaded,
+        );
         expect(find.text('载入已下载音轨'), findsOneWidget);
-        await tester.ensureVisible(load);
+        final chords = find.text('扒和弦');
+        await tester.ensureVisible(chords);
+        await tester.tap(chords);
+        await tester.pumpAndSettle();
+        expect(load, findsNothing);
+        update(() => openActivityRevision++);
+        await _until(tester, () => load.hitTestable().evaluate().isNotEmpty);
+        expect(f.controller.isPlaying, isTrue);
         await tester.tap(load);
         await _until(tester, () => f.controller.stemsLoaded);
         expect(requests, [
@@ -236,6 +261,61 @@ void main() {
     },
   );
 
+  testWidgets('a running task shows a completion shortcut until inspected', (
+    tester,
+  ) async {
+    final f = (await tester.runAsync(_Fixture.create))!;
+    final repository = AlgorithmTaskRepository(f.database);
+    final activity = <VideoAnalysisActivity?>[];
+    var openActivityRevision = 0;
+    late StateSetter update;
+    try {
+      await tester.runAsync(() async {
+        await File('${f.root.path}/video_workspace/source.json').delete();
+        await repository.update('task', AlgorithmTaskState.processing);
+      });
+      await f.show(
+        tester,
+        builder: (_) => StatefulBuilder(
+          builder: (_, setState) {
+            update = setState;
+            return f.panel(
+              onActivityChanged: activity.add,
+              openActivityRevision: openActivityRevision,
+            );
+          },
+        ),
+      );
+      await tester.tap(find.text('和弦与分轨'));
+      await _until(
+        tester,
+        () =>
+            activity.lastOrNull?.stage == VideoAnalysisActivityStage.analysing,
+      );
+      await _settle(
+        tester,
+        repository.update(
+          'task',
+          AlgorithmTaskState.completed,
+          resultJson: jsonEncode(separationFixture()),
+        ),
+      );
+      await _until(
+        tester,
+        () =>
+            activity.lastOrNull?.stage ==
+            VideoAnalysisActivityStage.resultAvailable,
+      );
+      expect(activity.last?.taskId, 'task');
+      update(() => openActivityRevision++);
+      await _until(tester, () => activity.last == null);
+      expect(find.byKey(const Key('video_choose_stems_task')), findsOneWidget);
+      expect(f.bridge.loadCount, 0);
+    } finally {
+      await f.close(tester);
+    }
+  });
+
   testWidgets(
     'same range reuses completed analysis without contacting server',
     (tester) async {
@@ -285,11 +365,15 @@ void main() {
     (tester) async {
       final f = (await tester.runAsync(_Fixture.create))!;
       f.store = _PausedStore(f.root);
+      final activity = <VideoAnalysisActivity?>[];
       try {
         await tester.runAsync(
           () => File('${f.root.path}/video_workspace/source.json').delete(),
         );
-        await f.show(tester);
+        await f.show(
+          tester,
+          builder: (_) => f.panel(onActivityChanged: activity.add),
+        );
         await tester.tap(find.text('和弦与分轨'));
         await tester.pumpAndSettle();
         await tester.tap(find.text('分轨').first);
@@ -297,6 +381,11 @@ void main() {
         await _until(
           tester,
           () => find.text('在当前视频中使用分轨').evaluate().isNotEmpty,
+        );
+        expect(
+          activity,
+          isEmpty,
+          reason: 'Old completed tasks stay in the audio tab',
         );
         tester
             .widget<TextButton>(find.widgetWithText(TextButton, '在当前视频中使用分轨'))
@@ -308,6 +397,7 @@ void main() {
               .evaluate()
               .isNotEmpty,
         );
+        expect(activity.last?.stage, VideoAnalysisActivityStage.downloading);
         tester
             .widget<TextButton>(
               find.byKey(const Key('video_pause_stem_download')),
@@ -318,6 +408,7 @@ void main() {
           () => find.textContaining('下载已暂停').evaluate().isNotEmpty,
         );
         expect(f.controller.stemsLoaded, isFalse);
+        expect(activity.last?.stage, VideoAnalysisActivityStage.downloadPaused);
         final retry = find.byKey(const Key('video_continue_stem_action'));
         expect(find.text('继续下载所选音轨'), findsOneWidget);
         await tester.ensureVisible(retry);
@@ -538,13 +629,14 @@ void main() {
   );
 
   testWidgets(
-    'recording cancels pending restore and ignores late cache lookups without forgetting the chosen mix',
+    'recording cancels a pending load and the same cached mix can be restored afterwards',
     (tester) async {
       final f = (await tester.runAsync(_Fixture.create))!;
       final gate = Completer<void>();
       var entered = false;
       f.store = _GatedStore(f.root, gate.future, () => entered = true);
       var recording = false;
+      final panel = GlobalKey<VideoAnalysisPanelState>();
       late StateSetter update;
       try {
         await f.show(
@@ -552,7 +644,7 @@ void main() {
           builder: (child) => StatefulBuilder(
             builder: (context, setState) {
               update = setState;
-              return f.panel(recording: recording);
+              return f.panel(key: panel, recording: recording);
             },
           ),
         );
@@ -576,6 +668,18 @@ void main() {
           (await _settle(tester, f.preferences.load('source')))!.useStems,
           isTrue,
         );
+        expect(await panel.currentState!.restoreMixAfterRecording(), isNotNull);
+        update(() => recording = false);
+        await tester.pump();
+        expect(
+          await _settle(tester, panel.currentState!.restoreMixAfterRecording()),
+          isNull,
+        );
+        expect(f.controller.stemsLoaded, isTrue);
+        expect(f.controller.isPlaying, isFalse);
+        expect(f.controller.position.inMilliseconds, 4500);
+        expect(f.bridge.gains['guitar'], .35);
+        expect(f.networkRequests, 0);
       } finally {
         if (!gate.isCompleted) gate.complete();
         await f.close(tester);
@@ -700,12 +804,20 @@ class _Fixture {
     );
   }
 
-  Widget panel({bool recording = false}) => VideoAnalysisPanel(
+  Widget panel({
+    Key? key,
+    bool recording = false,
+    ValueChanged<VideoAnalysisActivity?>? onActivityChanged,
+    int openActivityRevision = 0,
+  }) => VideoAnalysisPanel(
+    key: key,
     source: source,
     path: video.path,
     controller: controller,
     enabled: !recording,
     recordingActive: recording,
+    onActivityChanged: onActivityChanged,
+    openActivityRevision: openActivityRevision,
   );
   Future<void> show(WidgetTester tester, {Widget Function(Widget)? builder}) =>
       tester.pumpWidget(

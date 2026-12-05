@@ -19,6 +19,7 @@ import 'presentation/fullscreen_controls_visibility.dart';
 import 'presentation/fullscreen_local_video_controls.dart';
 import 'presentation/fullscreen_practice_actions.dart';
 import 'widgets/video_analysis_panel.dart';
+import 'widgets/video_analysis_activity.dart';
 import 'widgets/practice_workspace.dart';
 import 'widgets/precise_playback_speed_control.dart';
 import 'widgets/video_chord_playback_strip.dart';
@@ -58,15 +59,20 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
   LocalVideoPlaybackController? _controller;
   late final PracticePlayerSessionTracker _sessionRecorder;
   late final PracticeResumeBinding _resume;
+  final _analysisPanelKey = GlobalKey<VideoAnalysisPanelState>();
+  final _analysisActivity = ValueNotifier<VideoAnalysisActivity?>(null);
   bool _didApplyInitialPlaybackState = false;
   bool _resumeReady = false;
   bool _isFullscreen = false;
   bool _fullscreenTransitionInProgress = false;
   bool _recordingWorkflowActive = false;
+  bool _restoreMixAfterRecording = false;
+  bool _restoringRecordingMix = false;
   bool _chordsExpanded = true;
   AlgorithmOperation? _requestedAnalysis;
   AlgorithmTaskRecord? _requestedChordCalibration;
   int _analysisRevision = 0;
+  int _analysisActivityRevision = 0;
   int _workspaceIndex = 0;
 
   String? get _videoPath {
@@ -92,6 +98,49 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
       _requestedChordCalibration = calibrate;
       _analysisRevision++;
     });
+  }
+
+  Future<void> _showAnalysisActivity() async {
+    if (_recordingWorkflowActive) return;
+    if (_isFullscreen) await _toggleFullscreen();
+    if (!mounted || _isFullscreen) return;
+    setState(() {
+      _workspaceIndex = 1;
+      _analysisActivityRevision++;
+    });
+  }
+
+  void _recordingWorkflowChanged(bool active) {
+    if (!mounted || _recordingWorkflowActive == active) return;
+    final controller = _controller;
+    final switchingToOriginal = active && controller?.stemsLoaded == true;
+    setState(() {
+      _recordingWorkflowActive = active;
+      if (switchingToOriginal) _restoreMixAfterRecording = true;
+    });
+    if (switchingToOriginal) {
+      unawaited(controller!.clearStems().catchError((Object _) {}));
+    }
+  }
+
+  Future<void> _restoreRecordingMix() async {
+    final panel = _analysisPanelKey.currentState;
+    if (panel == null || _restoringRecordingMix || _recordingWorkflowActive) {
+      return;
+    }
+    setState(() => _restoringRecordingMix = true);
+    String? error;
+    try {
+      error = await panel.restoreMixAfterRecording();
+    } on Object {
+      error = '暂时无法恢复伴奏，请重试。';
+    }
+    if (!mounted) return;
+    setState(() {
+      _restoringRecordingMix = false;
+      if (error == null) _restoreMixAfterRecording = false;
+    });
+    _showMessage(error ?? '已恢复刚才的伴奏');
   }
 
   @override
@@ -126,6 +175,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _analysisActivity.dispose();
     final controller = _controller;
     _trackPlayback();
     unawaited(_resume.checkpoint());
@@ -623,23 +673,47 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
                       left: 0,
                       right: 64,
                       child: SafeArea(
-                        child: VideoChordPlaybackStrip(
-                          sourceId: widget.source.id,
-                          path: path,
-                          controller: _controller!,
-                          compact: true,
-                          expanded: _chordsExpanded,
-                          onToggleExpanded: _toggleChordDisplay,
-                          enabled: !_recordingWorkflowActive,
-                          onCalibrate: (task) async {
-                            await _toggleFullscreen();
-                            if (mounted) {
-                              _openAnalysis(
-                                AlgorithmOperation.chords,
-                                calibrate: task,
-                              );
-                            }
-                          },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            VideoChordPlaybackStrip(
+                              sourceId: widget.source.id,
+                              path: path,
+                              controller: _controller!,
+                              compact: true,
+                              expanded: _chordsExpanded,
+                              onToggleExpanded: _toggleChordDisplay,
+                              enabled: !_recordingWorkflowActive,
+                              onCalibrate: (task) async {
+                                await _toggleFullscreen();
+                                if (mounted) {
+                                  _openAnalysis(
+                                    AlgorithmOperation.chords,
+                                    calibrate: task,
+                                  );
+                                }
+                              },
+                            ),
+                            ValueListenableBuilder<VideoAnalysisActivity?>(
+                              valueListenable: _analysisActivity,
+                              builder: (context, activity, _) =>
+                                  activity == null
+                                  ? const SizedBox.shrink()
+                                  : Padding(
+                                      padding: const EdgeInsets.only(left: 12),
+                                      child: FilledButton.tonalIcon(
+                                        key: const Key(
+                                          'fullscreen_analysis_activity',
+                                        ),
+                                        onPressed: _showAnalysisActivity,
+                                        icon: const Icon(
+                                          Icons.graphic_eq_rounded,
+                                        ),
+                                        label: Text(activity.label),
+                                      ),
+                                    ),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -659,6 +733,8 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
                                 selectedSection: _workspaceIndex,
                                 keyboardVisible: keyboardVisible,
                                 recordingActive: _recordingWorkflowActive,
+                                analysisActivity: _analysisActivity,
+                                onOpenAnalysisActivity: _showAnalysisActivity,
                                 onSelectSection: (value) =>
                                     setState(() => _workspaceIndex = value),
                                 chordStrip: kDebugMode
@@ -680,9 +756,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
                                 segments: segments,
                                 analysisPanel: kDebugMode
                                     ? VideoAnalysisPanel(
-                                        key: ValueKey(
-                                          'video_analysis_${widget.source.id}',
-                                        ),
+                                        key: _analysisPanelKey,
                                         source: widget.source,
                                         embedded: true,
                                         path: path,
@@ -697,6 +771,13 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
                                         requestedChordCalibration:
                                             _requestedChordCalibration,
                                         requestRevision: _analysisRevision,
+                                        openActivityRevision:
+                                            _analysisActivityRevision,
+                                        onActivityChanged: (activity) {
+                                          if (mounted) {
+                                            _analysisActivity.value = activity;
+                                          }
+                                        },
                                         onSaveLoop: _saveCurrentLoop,
                                         recordingActive:
                                             _recordingWorkflowActive,
@@ -723,21 +804,19 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
                                   seekReference: _controller!.seek,
                                   playReference: _controller!.play,
                                   pauseReference: _controller!.pause,
-                                  onWorkflowActiveChanged: (value) {
-                                    if (value && _controller!.stemsLoaded) {
-                                      unawaited(
-                                        _controller!.clearStems().catchError(
-                                          (Object _) {},
-                                        ),
-                                      );
-                                    }
-                                    if (mounted &&
-                                        _recordingWorkflowActive != value) {
-                                      setState(
-                                        () => _recordingWorkflowActive = value,
-                                      );
-                                    }
-                                  },
+                                  onWorkflowActiveChanged:
+                                      _recordingWorkflowChanged,
+                                  usesOriginalDuringRecording:
+                                      _controller!.stemsLoaded ||
+                                      (_recordingWorkflowActive &&
+                                          _restoreMixAfterRecording),
+                                  restoringPreviousMix: _restoringRecordingMix,
+                                  onRestorePreviousMix:
+                                      _restoreMixAfterRecording &&
+                                          !_controller!.stemsLoaded &&
+                                          !_recordingWorkflowActive
+                                      ? _restoreRecordingMix
+                                      : null,
                                 ),
                                 onSaveSegment: _saveCurrentLoop,
                                 onActivateSegment: (segment) =>

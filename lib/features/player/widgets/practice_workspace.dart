@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +11,7 @@ import '../../segments/presentation/practice_segment_progress_slider.dart';
 import '../../segments/presentation/practice_segment_timecode.dart';
 import 'playback_volume_control.dart';
 import 'precise_playback_speed_control.dart';
+import 'video_analysis_activity.dart';
 
 /// One transport and persistent in-page tools; switching tools never replaces a player.
 class PracticeWorkspace extends StatefulWidget {
@@ -25,6 +27,8 @@ class PracticeWorkspace extends StatefulWidget {
     required this.onEditSegment,
     required this.onDeleteSegment,
     this.analysisPanel,
+    this.analysisActivity,
+    this.onOpenAnalysisActivity,
     this.chordStrip,
     this.recordingActive = false,
     this.keyboardVisible = false,
@@ -35,6 +39,8 @@ class PracticeWorkspace extends StatefulWidget {
   final ValueChanged<int> onSelectSection;
   final Widget recordingPanel;
   final Widget? analysisPanel, chordStrip;
+  final ValueListenable<VideoAnalysisActivity?>? analysisActivity;
+  final VoidCallback? onOpenAnalysisActivity;
   final bool recordingActive, keyboardVisible;
   final VoidCallback onSaveSegment;
   final ValueChanged<PracticeSegment> onActivateSegment,
@@ -175,6 +181,43 @@ class _PracticeWorkspaceState extends State<PracticeWorkspace> {
                 ],
               ),
             ),
+            if (analysisPanel != null && !widget.keyboardVisible)
+              if (widget.analysisActivity case final activity?)
+                ValueListenableBuilder<VideoAnalysisActivity?>(
+                  valueListenable: activity,
+                  builder: (context, current, _) {
+                    if (current == null) return const SizedBox.shrink();
+                    return Semantics(
+                      liveRegion: true,
+                      child: TextButton(
+                        key: const Key('practice_audio_activity'),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          disabledForegroundColor: colors.onSurfaceVariant,
+                        ),
+                        onPressed: recordingActive
+                            ? null
+                            : widget.onOpenAnalysisActivity ??
+                                  () => onSelectSection(1),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.graphic_eq_rounded, size: 16),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                current.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (!recordingActive)
+                              const Icon(Icons.chevron_right, size: 18),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
             Expanded(
               child: IndexedStack(
                 index: selectedSection,

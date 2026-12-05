@@ -22,6 +22,7 @@ import '../../audio_tools/domain/video_chord_playback.dart';
 import '../../audio_tools/domain/stem_mix_settings.dart';
 import '../../audio_tools/data/video_mix_preferences.dart';
 import 'video_analysis_timeline.dart';
+import 'video_analysis_activity.dart';
 import 'video_stem_mixer.dart';
 import 'separation_processing_details.dart';
 import 'video_stem_picker.dart';
@@ -37,6 +38,8 @@ class VideoAnalysisPanel extends ConsumerStatefulWidget {
     this.requestedOperation,
     this.requestedChordCalibration,
     this.requestRevision = 0,
+    this.onActivityChanged,
+    this.openActivityRevision = 0,
     this.onSaveLoop,
     this.recordingActive = false,
     this.embedded = false,
@@ -50,13 +53,15 @@ class VideoAnalysisPanel extends ConsumerStatefulWidget {
   final AlgorithmOperation? requestedOperation;
   final AlgorithmTaskRecord? requestedChordCalibration;
   final int requestRevision;
+  final ValueChanged<VideoAnalysisActivity?>? onActivityChanged;
+  final int openActivityRevision;
   final VoidCallback? onSaveLoop;
   final bool recordingActive, embedded;
   @override
-  ConsumerState<VideoAnalysisPanel> createState() => _VideoAnalysisPanelState();
+  VideoAnalysisPanelState createState() => VideoAnalysisPanelState();
 }
 
-class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
+class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
     with WidgetsBindingObserver {
   bool _expanded = false,
       _busy = false,
@@ -64,7 +69,9 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
       _foreground = true,
       _useRange = false;
   bool _confirming = false;
+  bool _checkingConnection = false;
   bool _preparingAnalysis = false;
+  bool _uploadingAudio = false;
   int _preparationRevision = 0;
   bool _choosingStems = false;
   bool _mixerExpanded = false;
@@ -87,7 +94,14 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
   StemDownloadCancellation? _downloadCancellation;
   bool _networkDownload = false;
   String? _downloadNotice;
+  VideoAnalysisActivityStage? _downloadInterruption;
   final _downloadStatus = GlobalKey();
+  final _serviceStatus = GlobalKey();
+  final _taskAnchors = <String, GlobalKey>{};
+  final _reviewTaskIds = <String>{};
+  String? _focusedTaskId;
+  VideoAnalysisActivity? _pendingActivity, _publishedActivity;
+  bool _publishingActivity = false;
   ({AlgorithmTaskRecord task, VideoStemLoadChoice choice})? _stemAction;
   @override
   void initState() {
@@ -134,7 +148,10 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
       _pendingRestore = null;
       _stemAction = null;
       _downloadNotice = null;
-      _busy = _loadingStems = false;
+      _downloadInterruption = null;
+      _busy = _loadingStems = _checkingConnection = _uploadingAudio = false;
+      _reviewTaskIds.clear();
+      _focusedTaskId = null;
       unawaited(_restoreSelection());
     }
     if (widget.recordingActive && !oldWidget.recordingActive) {
@@ -145,6 +162,9 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
       final task = _pendingRestore!;
       _pendingRestore = null;
       unawaited(_loadStems(task, restoring: true));
+    }
+    if (widget.openActivityRevision != oldWidget.openActivityRevision) {
+      _focusActivity();
     }
     if (widget.requestRevision != oldWidget.requestRevision &&
         widget.requestedOperation != null &&
@@ -220,6 +240,9 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
     final shouldClear = _loadingStems || widget.controller.stemsLoaded;
     if (_loadingStems) _busy = false;
     _loadingStems = false;
+    if (_networkDownload && _stemAction != null) {
+      _downloadInterruption = VideoAnalysisActivityStage.downloadPaused;
+    }
     _networkDownload = false;
     _loadedTaskId = null;
     _restoreNotice = notice;
@@ -234,6 +257,26 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
         }
       });
     }
+  }
+
+  /// Reloads the accompaniment that recording temporarily disabled, using
+  /// the same local-only path as reopening a practice.
+  Future<String?> restoreMixAfterRecording() async {
+    if (!mounted || !widget.enabled || !_foreground) return '播放器暂时无法恢复伴奏，请重试';
+    if (widget.recordingActive) return '请先结束或保存录音，再恢复伴奏';
+    if (_busy || _choosingStems) return '音频工具正在处理，请稍后重试';
+    final task = _rememberedTask;
+    final saved = _saved;
+    if (task == null || saved?.taskId != task.id || saved?.useStems != true) {
+      return '上次伴奏暂不可用，请从音频页重新选择';
+    }
+    if (widget.controller.stemsLoaded && _loadedTaskId == task.id) return null;
+    if (widget.controller.isPlaying) return '请先暂停视频，再恢复伴奏';
+    await _loadStems(task, restoring: true);
+    if (!mounted) return '播放器已关闭，请重新打开练习';
+    return widget.controller.stemsLoaded && _loadedTaskId == task.id
+        ? null
+        : _restoreNotice ?? '伴奏未能恢复，请重试';
   }
 
   bool _canLoad(int token) =>
@@ -287,6 +330,7 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
         _loadedTaskId = null;
         _stemAction = null;
         _downloadNotice = null;
+        _downloadInterruption = null;
         _restoreNotice = '已切回视频原声，分轨设置已保留';
       });
       if (_saved != null) await _persist(_saved!.withMode(false));
@@ -347,6 +391,7 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
     final service = ref.read(algorithmTaskServiceProvider);
     setState(() {
       _busy = true;
+      _checkingConnection = true;
       _stage = '正在连接分析服务…';
       _progress = null;
     });
@@ -370,6 +415,7 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
       if (mounted) {
         setState(() {
           _busy = false;
+          _checkingConnection = false;
           _stage = '';
         });
       }
@@ -609,6 +655,8 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
       final now = DateTime.now().toUtc();
       setState(() {
         _preparingAnalysis = false;
+        _uploadingAudio = true;
+        _reviewTaskIds.add(taskId);
         _stage = '正在上传音频…';
       });
       await service.submit(
@@ -660,6 +708,7 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
         setState(() {
           _busy = false;
           _preparingAnalysis = false;
+          _uploadingAudio = false;
           _stage = '';
           _progress = null;
         });
@@ -720,6 +769,8 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
       _busy = _loadingStems = true;
       _networkDownload = !restoring && !localOnly;
       _downloadNotice = null;
+      _downloadInterruption = null;
+      _reviewTaskIds.remove(task.id);
       if (!restoring) _stemAction = null;
       _progress = null;
       _stage = restoring ? '正在恢复本机分轨…' : '正在准备当前视频的音轨…';
@@ -902,6 +953,9 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
           setState(() {
             if (e is FormatException) _stemAction = null;
             _downloadNotice = message;
+            _downloadInterruption = e is StemDownloadPaused
+                ? VideoAnalysisActivityStage.downloadPaused
+                : VideoAnalysisActivityStage.downloadInterrupted;
           });
           _message(message);
         }
@@ -1362,6 +1416,142 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
     super.dispose();
   }
 
+  bool _isProcessing(AlgorithmTaskRecord task) => switch (task.state) {
+    AlgorithmTaskState.submitting ||
+    AlgorithmTaskState.queued ||
+    AlgorithmTaskState.processing => true,
+    _ => false,
+  };
+
+  VideoAnalysisActivity? _currentActivity() {
+    VideoAnalysisActivity current(VideoAnalysisActivityStage stage) =>
+        VideoAnalysisActivity(operation: _operation, stage: stage);
+    if (_loadingStems) {
+      return VideoAnalysisActivity(
+        operation: AlgorithmOperation.separation,
+        stage: _networkDownload
+            ? VideoAnalysisActivityStage.downloading
+            : VideoAnalysisActivityStage.loadingTracks,
+      );
+    }
+    if (_checkingConnection) {
+      return current(VideoAnalysisActivityStage.connecting);
+    }
+    if (_busy && _stage.isNotEmpty) {
+      return current(
+        _uploadingAudio
+            ? VideoAnalysisActivityStage.uploading
+            : VideoAnalysisActivityStage.preparing,
+      );
+    }
+
+    final action = _stemAction;
+    if (action != null) {
+      return VideoAnalysisActivity(
+        operation: AlgorithmOperation.separation,
+        stage: action.choice.localOnly
+            ? VideoAnalysisActivityStage.tracksDownloaded
+            : _downloadInterruption ??
+                  VideoAnalysisActivityStage.downloadInterrupted,
+      );
+    }
+
+    VideoAnalysisActivity forTask(
+      AlgorithmTaskRecord task,
+      VideoAnalysisActivityStage stage,
+    ) => VideoAnalysisActivity(
+      operation: task.operation,
+      stage: stage,
+      taskId: task.id,
+    );
+    final running = _tasks.where(_isProcessing).firstOrNull;
+    if (running != null) {
+      return forTask(running, switch (running.state) {
+        AlgorithmTaskState.submitting => VideoAnalysisActivityStage.uploading,
+        AlgorithmTaskState.queued => VideoAnalysisActivityStage.queued,
+        _ => VideoAnalysisActivityStage.analysing,
+      });
+    }
+    final latest = _tasks
+        .where((task) => _reviewTaskIds.contains(task.id))
+        .firstOrNull;
+    if (latest != null &&
+        switch (latest.state) {
+          AlgorithmTaskState.submissionUnknown ||
+          AlgorithmTaskState.failed ||
+          AlgorithmTaskState.unavailable ||
+          AlgorithmTaskState.lost ||
+          AlgorithmTaskState.invalidResult ||
+          AlgorithmTaskState.authorizationRequired => true,
+          _ => false,
+        }) {
+      return forTask(latest, VideoAnalysisActivityStage.needsAttention);
+    }
+    if (_serviceNotice != null) {
+      return current(VideoAnalysisActivityStage.needsAttention);
+    }
+    final result = _tasks
+        .where(
+          (task) =>
+              _reviewTaskIds.contains(task.id) &&
+              task.state == AlgorithmTaskState.completed &&
+              task.resultJson != null &&
+              task.id != _rememberedTask?.id,
+        )
+        .firstOrNull;
+    return result == null
+        ? null
+        : forTask(result, VideoAnalysisActivityStage.resultAvailable);
+  }
+
+  void _publishActivity(VideoAnalysisActivity? activity) {
+    _pendingActivity = activity;
+    if (widget.onActivityChanged == null ||
+        _publishingActivity ||
+        activity == _publishedActivity) {
+      return;
+    }
+    _publishingActivity = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _publishingActivity = false;
+      if (!mounted || _pendingActivity == _publishedActivity) return;
+      _publishedActivity = _pendingActivity;
+      widget.onActivityChanged?.call(_publishedActivity);
+    });
+  }
+
+  void _focusActivity() {
+    final activity = _currentActivity();
+    if (activity == null) return;
+    _operation = activity.operation;
+    _focusedTaskId = activity.taskId;
+    if (activity.stage == VideoAnalysisActivityStage.resultAvailable) {
+      _reviewTaskIds.remove(activity.taskId);
+    }
+    _userNavigated = true;
+    _open(true);
+    final revision = widget.openActivityRevision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.openActivityRevision != revision) return;
+      if (!widget.embedded) _expansion.expand();
+      final target =
+          _taskAnchors[activity.taskId]?.currentContext ??
+          (activity.stage == VideoAnalysisActivityStage.needsAttention
+              ? _serviceStatus.currentContext
+              : null) ??
+          _downloadStatus.currentContext;
+      if (target != null) {
+        unawaited(
+          Scrollable.ensureVisible(
+            target,
+            duration: const Duration(milliseconds: 200),
+            alignment: .1,
+          ),
+        );
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     if (!_expanded) {
@@ -1393,6 +1583,25 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
               t.mediaBindingJson != null,
         )
         .toList();
+    _reviewTaskIds.addAll(_tasks.where(_isProcessing).map((task) => task.id));
+    final activity = _currentActivity();
+    _publishActivity(activity);
+    final visibleTasks = _tasks
+        .where((task) => task.operation == _operation)
+        .take(5)
+        .toList();
+    final taskId = _focusedTaskId ?? activity?.taskId;
+    if (taskId != null) {
+      final focused = _tasks
+          .where((task) => task.id == taskId && task.operation == _operation)
+          .firstOrNull;
+      if (focused != null && !visibleTasks.contains(focused)) {
+        visibleTasks.add(focused);
+      }
+    }
+    _taskAnchors.removeWhere(
+      (id, _) => !visibleTasks.any((task) => task.id == id),
+    );
     final showingStems = _operation == AlgorithmOperation.separation;
     final stemAction = showingStems ? _stemAction : null;
     final rememberedTask = _rememberedTask;
@@ -1410,6 +1619,7 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
             ? null
             : (values) => setState(() {
                 _operation = values.single;
+                _focusedTaskId = null;
                 _userNavigated = true;
               }),
       ),
@@ -1496,22 +1706,29 @@ class _VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
           _operation == AlgorithmOperation.chords ? '分析当前视频和弦' : '分离当前视频音轨',
         ),
       ),
-      if (_serviceNotice != null) ...[
-        Semantics(liveRegion: true, child: Text(_serviceNotice!)),
-        TextButton(
-          key: const Key('video_analysis_retry_connection'),
-          onPressed: _busy ? null : _retryConnection,
-          child: const Text('重试连接'),
+      if (_serviceNotice != null)
+        Column(
+          key: _serviceStatus,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(liveRegion: true, child: Text(_serviceNotice!)),
+            TextButton(
+              key: const Key('video_analysis_retry_connection'),
+              onPressed: _busy ? null : _retryConnection,
+              child: const Text('重试连接'),
+            ),
+          ],
         ),
-      ],
       tasks.when(
         loading: () => const Text('正在读取本视频分析…'),
         error: (_, _) => const Text('分析记录读取失败，请稍后重新打开'),
         data: (_) => Column(
           children: [
-            for (final task
-                in _tasks.where((t) => t.operation == _operation).take(5))
-              _taskCard(task),
+            for (final task in visibleTasks)
+              KeyedSubtree(
+                key: _taskAnchors.putIfAbsent(task.id, GlobalKey.new),
+                child: _taskCard(task),
+              ),
           ],
         ),
       ),

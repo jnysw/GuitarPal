@@ -5,13 +5,13 @@ import 'package:crypto/crypto.dart';
 
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:guitar_pal/core/database/app_database.dart';
 import 'package:guitar_pal/core/database/database_providers.dart';
-import 'package:guitar_pal/domain/practice_source/practice_source.dart'
-    as domain;
+import 'package:guitar_pal/domain/practice_source/practice_source.dart' as domain;
 import 'package:guitar_pal/domain/practice_segment/practice_segment.dart'
     as segments;
 import 'package:guitar_pal/features/audio_tools/algorithm_providers.dart';
@@ -35,6 +35,19 @@ void main() {
   testWidgets(
     'offline video reopens restore six-track controls, preserve segment intent and remember original audio',
     (tester) async {
+      const recordingChannel = MethodChannel(
+        'com.guitarpal/practice_audio_recording',
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(recordingChannel, (call) async {
+        if (call.method == 'permissionStatus') return 'granted';
+        if (call.method == 'isRecording') return false;
+        return null;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(recordingChannel, null),
+      );
       const sourceId = 'integration-video-mix-source',
           taskId = 'integration-video-mix-task';
       final database = AppDatabase(NativeDatabase.memory());
@@ -221,6 +234,39 @@ void main() {
         }
 
         var controller = await open(stems: true);
+        await _tap(tester, find.byKey(const Key('practice_section_2')));
+        await _until(
+          tester,
+          () => find.text('开始录音后会切到视频原声。').evaluate().isNotEmpty,
+        );
+        await _tap(tester, find.byKey(const Key('practice_recording_start')));
+        await _until(tester, () => !controller.stemsLoaded);
+        expect(find.text('录音使用视频原声'), findsOneWidget);
+        await _tap(tester, find.text('取消'));
+        final positionBeforeMixRestore = controller.position;
+        await _tap(
+          tester,
+          find.byKey(const Key('practice_recording_restore_mix')),
+        );
+        await _until(
+          tester,
+          () =>
+              controller.stemsLoaded &&
+              find.text('已恢复刚才的伴奏').evaluate().isNotEmpty,
+        );
+        expect(controller.isPlaying, isFalse);
+        expect(
+          (controller.position - positionBeforeMixRestore).inMilliseconds.abs(),
+          lessThan(300),
+        );
+        expect(controller.speed, closeTo(1.21, .001));
+        expect(controller.loopController.range!.end.inMilliseconds, 4000);
+        expect(
+          (await preferences.load(sourceId))!.controls['guitar']!.volume,
+          .25,
+        );
+        expect(network, 0);
+        await _tap(tester, find.byKey(const Key('practice_section_1')));
         expect(find.byKey(const Key('video_stem_volume_guitar')), findsNothing);
         await _tap(tester, find.text('分轨控制'));
         await _until(

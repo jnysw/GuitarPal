@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:guitar_pal/features/audio_tools/domain/legacy_algorithm_models.dart';
 import 'package:guitar_pal/features/player/widgets/practice_workspace.dart';
 import 'package:guitar_pal/features/player/widgets/precise_playback_speed_control.dart';
 import 'package:guitar_pal/features/player/widgets/playback_volume_control.dart';
+import 'package:guitar_pal/features/player/widgets/video_analysis_activity.dart';
 import 'package:guitar_pal/media/playback/local_video_playback_controller.dart';
 
 void main() {
@@ -16,6 +18,8 @@ void main() {
   Widget app(
     LocalVideoPlaybackController controller, {
     Widget? audio,
+    ValueNotifier<VideoAnalysisActivity?>? analysisActivity,
+    VoidCallback? onOpenAnalysisActivity,
     bool recording = false,
     Size? workspaceSize,
     double scale = 1,
@@ -38,6 +42,8 @@ void main() {
                   return _Harness(
                     controller: controller,
                     audio: audio,
+                    analysisActivity: analysisActivity,
+                    onOpenAnalysisActivity: onOpenAnalysisActivity,
                     recording: recording,
                     keyboardVisible: bottomInset > 0,
                   );
@@ -49,6 +55,49 @@ void main() {
       ),
     );
   }
+
+  testWidgets(
+    'analysis activity stays reachable while another tool is active',
+    (tester) async {
+      final c = await ready();
+      final activity = ValueNotifier<VideoAnalysisActivity?>(null);
+      var opens = 0;
+      await tester.pumpWidget(
+        app(
+          c,
+          audio: const Text('analysis panel'),
+          analysisActivity: activity,
+          onOpenAnalysisActivity: () => opens++,
+          workspaceSize: const Size(320, 320),
+          scale: 2,
+        ),
+      );
+      await tester.tap(find.byKey(const Key('practice_section_3')));
+      await tester.pumpAndSettle();
+      final status = find.byKey(const Key('practice_audio_activity'));
+      expect(status, findsNothing);
+      activity.value = const VideoAnalysisActivity(
+        operation: AlgorithmOperation.separation,
+        stage: VideoAnalysisActivityStage.downloadPaused,
+      );
+      await tester.pump();
+      expect(find.text('我的练习片段'), findsOneWidget);
+      expect(find.text('音轨下载已暂停'), findsOneWidget);
+      expect(status.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.tap(status);
+      await tester.pumpAndSettle();
+      expect(opens, 1);
+      expect(find.text('analysis panel'), findsOneWidget);
+      expect(c.position, Duration.zero);
+      activity.value = null;
+      await tester.pump();
+      expect(status, findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      activity.dispose();
+      c.dispose();
+    },
+  );
 
   testWidgets(
     'switching tools preserves panel state and keeps progress and play reachable after scrolling',
@@ -260,11 +309,15 @@ class _Harness extends StatefulWidget {
   const _Harness({
     required this.controller,
     this.audio,
+    this.analysisActivity,
+    this.onOpenAnalysisActivity,
     this.recording = false,
     this.keyboardVisible = false,
   });
   final LocalVideoPlaybackController controller;
   final Widget? audio;
+  final ValueNotifier<VideoAnalysisActivity?>? analysisActivity;
+  final VoidCallback? onOpenAnalysisActivity;
   final bool recording, keyboardVisible;
   @override
   State<_Harness> createState() => _HarnessState();
@@ -284,6 +337,11 @@ class _HarnessState extends State<_Harness> {
       keyboardVisible: widget.keyboardVisible,
       recordingPanel: const Text('recording panel'),
       analysisPanel: widget.audio,
+      analysisActivity: widget.analysisActivity,
+      onOpenAnalysisActivity: () {
+        widget.onOpenAnalysisActivity?.call();
+        setState(() => section = 1);
+      },
       onSaveSegment: () {},
       onActivateSegment: (_) {},
       onEditSegment: (_) {},

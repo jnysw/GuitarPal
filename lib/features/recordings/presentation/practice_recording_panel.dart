@@ -37,6 +37,9 @@ class PracticeRecordingPanel extends ConsumerStatefulWidget {
     this.planId,
     this.enabled = true,
     this.onWorkflowActiveChanged,
+    this.usesOriginalDuringRecording = false,
+    this.restoringPreviousMix = false,
+    this.onRestorePreviousMix,
     super.key,
   });
 
@@ -50,6 +53,9 @@ class PracticeRecordingPanel extends ConsumerStatefulWidget {
   final Future<void> Function() playReference;
   final Future<void> Function() pauseReference;
   final ValueChanged<bool>? onWorkflowActiveChanged;
+  final bool usesOriginalDuringRecording;
+  final bool restoringPreviousMix;
+  final Future<void> Function()? onRestorePreviousMix;
 
   @override
   ConsumerState<PracticeRecordingPanel> createState() =>
@@ -155,7 +161,9 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
   }
 
   Future<void> _beginRecording() async {
-    if (!widget.enabled || _workflowActive) return;
+    if (!widget.enabled || widget.restoringPreviousMix || _workflowActive) {
+      return;
+    }
     setState(() {
       _message = null;
       _permissionPermanentlyDenied = false;
@@ -292,7 +300,12 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
   }
 
   Future<void> _resumeDraft(PracticeRecording draft) async {
-    if (!widget.enabled || _openingDraft || _workflowActive) return;
+    if (!widget.enabled ||
+        widget.restoringPreviousMix ||
+        _openingDraft ||
+        _workflowActive) {
+      return;
+    }
     setState(() {
       _openingDraft = true;
       _message = null;
@@ -722,11 +735,24 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
           style: Theme.of(context).textTheme.bodyMedium
               ?.copyWith(color: colors.onSurfaceVariant, height: 1.4),
         ),
+        if (widget.usesOriginalDuringRecording) ...[
+          const SizedBox(height: 8),
+          const Text('开始录音后会切到视频原声。'),
+        ],
         if (_message case final message?) ...[
           const SizedBox(height: 10),
           Text(message, style: TextStyle(color: colors.error)),
         ],
         const SizedBox(height: 12),
+        if (widget.restoringPreviousMix || widget.onRestorePreviousMix != null)
+          OutlinedButton.icon(
+            key: const Key('practice_recording_restore_mix'),
+            onPressed: widget.restoringPreviousMix
+                ? null
+                : widget.onRestorePreviousMix,
+            icon: const Icon(Icons.graphic_eq_rounded),
+            label: Text(widget.restoringPreviousMix ? '正在恢复伴奏…' : '恢复刚才的伴奏'),
+          ),
         if (draft.isLoading && !draft.hasValue)
           const LinearProgressIndicator()
         else if (draft.hasError && !draft.hasValue)
@@ -746,7 +772,8 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
           const SizedBox(height: 8),
           FilledButton.icon(
             key: const Key('practice_recording_resume_draft'),
-            onPressed: !widget.enabled || _openingDraft
+            onPressed:
+                !widget.enabled || widget.restoringPreviousMix || _openingDraft
                 ? null
                 : () => _resumeDraft(saved),
             icon: const Icon(Icons.headphones_rounded),
@@ -766,7 +793,9 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
         else
           FilledButton.icon(
             key: const Key('practice_recording_start'),
-            onPressed: widget.enabled ? _beginRecording : null,
+            onPressed: widget.enabled && !widget.restoringPreviousMix
+                ? _beginRecording
+                : null,
             icon: const Icon(Icons.mic_rounded),
             label: const Text('3 秒倒计时后开始录音'),
           ),
@@ -785,6 +814,7 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
           style: Theme.of(context).textTheme.displayMedium
               ?.copyWith(fontWeight: FontWeight.w800),
         ),
+        if (widget.usesOriginalDuringRecording) const Text('录音使用视频原声'),
         TextButton(onPressed: _cancelWorkflow, child: const Text('取消')),
       ],
     );
@@ -813,6 +843,8 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
           ],
         ),
         const SizedBox(height: 14),
+        if (widget.usesOriginalDuringRecording && !stopping)
+          const Text('录音使用视频原声'),
         Row(
           children: [
             Expanded(

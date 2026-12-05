@@ -22,10 +22,17 @@ class BilibiliPlayerUriBuilder {
     } else {
       return null;
     }
+    final part = bilibiliVideoPart(source.canonicalUri ?? source.originalUri);
+    if (part != null) query['p'] = part.toString();
     if (startAt != null && startAt > Duration.zero) {
       query['t'] = '${startAt.inSeconds}';
     }
 
     return Uri.https('player.bilibili.com', '/player.html', query);
   }
+}
+
+int? bilibiliVideoPart(Uri? uri) {
+  final part = int.tryParse(uri?.queryParameters['p'] ?? '');
+  return part != null && part > 0 ? part : null;
 }
