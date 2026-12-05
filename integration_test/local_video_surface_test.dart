@@ -16,7 +16,10 @@ import 'package:guitar_pal/domain/practice_source/practice_source.dart';
 import 'package:guitar_pal/features/plans/practice_plan_providers.dart';
 import 'package:guitar_pal/features/player/local_video_player_screen.dart';
 import 'package:guitar_pal/features/player/presentation/fullscreen_local_video_controls.dart';
+import 'package:guitar_pal/features/player/presentation/fullscreen_practice_actions.dart';
+import 'package:guitar_pal/features/player/widgets/precise_playback_speed_control.dart';
 import 'package:guitar_pal/features/segments/practice_segment_providers.dart';
+import 'package:guitar_pal/features/segments/presentation/practice_segment_progress_slider.dart';
 import 'package:integration_test/integration_test.dart';
 
 import 'support/local_video_fixture.dart';
@@ -228,7 +231,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('fullscreen player keeps a draggable progress bar', (
+  testWidgets('fullscreen player supports seeking, A-B loops and speed', (
     tester,
   ) async {
     if (!Platform.isAndroid) return;
@@ -289,11 +292,65 @@ void main() {
     );
     expect(fullscreenProgress, findsOneWidget);
     expect(tester.widget<Slider>(fullscreenProgress).onChanged, isNotNull);
+    PracticeSegmentProgressSlider practiceSlider() =>
+        tester.widget<PracticeSegmentProgressSlider>(
+          find.ancestor(
+            of: fullscreenProgress,
+            matching: find.byType(PracticeSegmentProgressSlider),
+          ),
+        );
+    await tester.tap(find.byKey(FullscreenPracticeActions.setAKey));
+    await _waitUntil(
+      tester,
+      () => practiceSlider().activeLoop?.start != null,
+      failureMessage: 'Fullscreen A point was not set.',
+    );
     final sliderRect = tester.getRect(fullscreenProgress);
     await tester.tapAt(
       Offset(sliderRect.left + sliderRect.width * 0.7, sliderRect.center.dy),
     );
     await tester.pump(const Duration(milliseconds: 500));
+    await _waitUntil(
+      tester,
+      () => practiceSlider().position > practiceSlider().activeLoop!.start!,
+      failureMessage: 'Fullscreen seek did not move beyond A.',
+    );
+    await tester.tap(find.byKey(FullscreenPracticeActions.setBKey));
+    await _waitUntil(
+      tester,
+      () => practiceSlider().activeLoop!.enabled,
+      failureMessage: 'Setting B did not start the practice loop.',
+    );
+    await tester.tap(find.byKey(FullscreenPracticeActions.loopKey));
+    await _waitUntil(
+      tester,
+      () => !practiceSlider().activeLoop!.enabled,
+      failureMessage: 'Fullscreen loop toggle did not pause the loop.',
+    );
+    final fullscreenSpeed = find.byKey(FullscreenPracticeActions.speedKey);
+    await tester.tap(fullscreenSpeed);
+    final preset = find.byKey(PrecisePlaybackSpeedControlKeys.preset(.75));
+    await _waitUntil(
+      tester,
+      () => preset.hitTestable().evaluate().isNotEmpty,
+      failureMessage: 'Fullscreen speed settings did not appear.',
+    );
+    await tester.tap(preset);
+    await _waitUntil(
+      tester,
+      () => tester.widget<ChoiceChip>(preset).selected,
+      failureMessage: 'The selected speed was not applied.',
+    );
+    await tester.tap(find.byTooltip('关闭倍速设置'));
+    await _waitUntil(
+      tester,
+      () => preset.evaluate().isEmpty,
+      failureMessage: 'Fullscreen speed settings did not close.',
+    );
+    expect(
+      find.descendant(of: fullscreenSpeed, matching: find.text('0.75x')),
+      findsOneWidget,
+    );
 
     await tester.binding.handlePopRoute();
     await _waitUntil(

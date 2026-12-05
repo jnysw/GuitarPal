@@ -14,6 +14,14 @@ abstract interface class PracticeRecordingRepository {
   Future<void> delete(String id);
 }
 
+abstract interface class PracticeRecordingDraftRepository {
+  Stream<PracticeRecording?> watchLatestDraft(String sourceId);
+
+  Future<void> saveDraft(PracticeRecording recording);
+
+  Future<bool> deleteDraft(PracticeRecording recording);
+}
+
 /// Atomically preserves plan, segment, session and note when an existing stage
 /// recording's title or audition settings are saved again.
 abstract interface class PerformanceTakeRecordingWriter {

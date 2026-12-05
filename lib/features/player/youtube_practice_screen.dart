@@ -22,6 +22,9 @@ import '../segments/practice_segment_providers.dart';
 import '../segments/presentation/practice_segment_editor_sheet.dart';
 import '../segments/presentation/practice_segment_progress_slider.dart';
 import '../segments/presentation/practice_segment_timecode.dart';
+import 'application/practice_resume.dart';
+import 'practice_resume_providers.dart';
+import 'presentation/fullscreen_practice_actions.dart';
 import 'widgets/online_practice_segments.dart';
 import 'widgets/open_original_source_button.dart';
 import 'widgets/precise_playback_speed_control.dart';
@@ -33,6 +36,8 @@ class YouTubePracticeScreen extends ConsumerStatefulWidget {
     required this.defaultPlaybackSpeed,
     this.initialSegment,
     this.planId,
+    this.resumeBookmark,
+    this.resumeSegment,
     super.key,
   });
 
@@ -41,6 +46,8 @@ class YouTubePracticeScreen extends ConsumerStatefulWidget {
   final double defaultPlaybackSpeed;
   final PracticeSegment? initialSegment;
   final String? planId;
+  final PracticeResumeBookmark? resumeBookmark;
+  final PracticeSegment? resumeSegment;
 
   @override
   ConsumerState<YouTubePracticeScreen> createState() => _YouTubePracticeState();
@@ -50,10 +57,12 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
     with WidgetsBindingObserver {
   static const _display = MethodChannel('com.guitarpal/playback_display');
   late final PracticePlayerSessionTracker _session;
+  late final PracticeResumeBinding _resume;
   WebViewController? _web;
   YouTubePlaybackController? _player;
   Timer? _loadTimeout;
   bool _appliedInitialSettings = false;
+  bool _resumeReady = false;
   bool _persistedDuration = false;
   bool _foreground = true;
   int _loadRevision = 0;
@@ -77,6 +86,11 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
       planId: widget.planId,
       initialSegment: widget.initialSegment,
     );
+    _resume = PracticeResumeBinding(
+      ref.read(practiceResumeProvider.notifier),
+      sourceId: widget.source.id,
+      initialSegment: widget.initialSegment,
+    );
     final platform = WebViewPlatform.instance;
     if (platform == null) return;
     final controller = platform is WebKitWebViewPlatform
@@ -98,6 +112,7 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
     final player = _player!;
     final revision = ++_loadRevision;
     _appliedInitialSettings = false;
+    _resumeReady = false;
     player.reset();
     _loadTimeout?.cancel();
     _loadTimeout = Timer(const Duration(seconds: 16), () {
@@ -148,7 +163,8 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
         youtubePlayerDocument(
           videoId: widget.videoId,
           origin: _origin,
-          startSeconds: widget.initialSegment == null
+          startSeconds:
+              widget.initialSegment == null && widget.resumeBookmark == null
               ? widget.source.youtubeStartSeconds
               : 0,
         ),
@@ -164,23 +180,64 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
   void _observe() {
     final player = _player!;
     _session.observe(
-      isPlaying: _foreground && player.isPlaying,
+      isPlaying:
+          _foreground &&
+          (widget.resumeBookmark == null || _resumeReady) &&
+          player.isPlaying,
       loop: player.loop,
     );
     if (player.ready || player.error != null) _loadTimeout?.cancel();
     if (!player.canSeek) return;
+    if (_resumeReady) _captureResume(player);
     if (!_persistedDuration) {
       _persistedDuration = true;
       unawaited(_recordDuration(player.duration));
     }
     if (_appliedInitialSettings) return;
     _appliedInitialSettings = true;
-    final segment = widget.initialSegment;
-    if (segment != null) {
-      unawaited(_activate(segment));
+    unawaited(_applyInitialSettings(player, _loadRevision));
+  }
+
+  Future<void> _applyInitialSettings(
+    YouTubePlaybackController player,
+    int revision,
+  ) async {
+    if (widget.resumeBookmark case final bookmark?) {
+      if (widget.resumeSegment case final segment?) _selectSegment(segment);
+      await player.pause();
+      if (!mounted || revision != _loadRevision) return;
+      bookmark.applyLoop(player.loop, player.duration);
+      await player.seek(bookmark.positionFor(player.duration));
+      await player.pause();
+      await player.setSpeed(bookmark.speed);
+    } else if (widget.initialSegment case final segment?) {
+      await _activate(segment);
     } else {
-      unawaited(player.setSpeed(widget.defaultPlaybackSpeed));
+      await player.setSpeed(widget.defaultPlaybackSpeed);
     }
+    if (!mounted || revision != _loadRevision) return;
+    _resumeReady = true;
+    _captureResume(player, initial: true);
+  }
+
+  void _captureResume(
+    YouTubePlaybackController player, {
+    bool initial = false,
+  }) {
+    _resume.observe(
+      position: player.position,
+      duration: player.duration,
+      speed: player.speed,
+      isPlaying: _foreground && player.isPlaying,
+      loop: player.loop,
+      planId: _session.activePlanId,
+      initial: initial,
+    );
+  }
+
+  void _selectSegment(PracticeSegment segment) {
+    _session.selectSegment(segment);
+    _resume.selectSegment(segment);
   }
 
   Future<void> _recordDuration(Duration duration) async {
@@ -197,7 +254,7 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
   Future<void> _activate(PracticeSegment segment) async {
     final player = _player!;
     if (player.canSeek && segment.end <= player.duration) {
-      _session.selectSegment(segment);
+      _selectSegment(segment);
     }
     final applied = await player.activateRange(
       LoopRange(start: segment.start, end: segment.end),
@@ -240,20 +297,10 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
   }
 
   Future<void> _showSpeed(YouTubePlaybackController player) =>
-      showModalBottomSheet<void>(
+      showFullscreenPlaybackSpeedSheet(
         context: context,
-        isScrollControlled: true,
-        useSafeArea: true,
-        builder: (_) => SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
-            child: ListenableBuilder(
-              listenable: player,
-              builder: (_, _) => _speed(player),
-            ),
-          ),
-        ),
+        player: player,
+        buildControl: (_) => _speed(player),
       );
 
   void _message(String message) {
@@ -268,6 +315,7 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
       _session.resume();
     } else {
       _session.suspend();
+      unawaited(_resume.checkpoint());
       unawaited(_player?.pause());
       unawaited(_saveSession(finish: false));
     }
@@ -288,6 +336,7 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    unawaited(_resume.checkpoint());
     _loadTimeout?.cancel();
     if (_fullscreen) unawaited(_syncDisplay(false));
     _player?.dispose();
@@ -346,7 +395,7 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
                         .toDouble();
                     final footerHeight = (constraints.maxHeight - 200).clamp(
                       48.0,
-                      104.0,
+                      constraints.maxWidth < 490 ? 156.0 : 104.0,
                     );
                     final playerHeight = _fullscreen
                         ? math.max(0.0, constraints.maxHeight - footerHeight)
@@ -403,45 +452,55 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
       data: ThemeData.dark(),
       child: Material(
         color: const Color(0xff171717),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          child: Column(
-            children: [
-              Row(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final narrow = constraints.maxWidth < 490;
+            final time = Text(
+              _timeLine(player),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 12),
+            );
+            final exit = IconButton(
+              key: const Key('youtube_exit_fullscreen'),
+              onPressed: _toggleFullscreen,
+              tooltip: '退出全屏',
+              icon: const Icon(Icons.fullscreen_exit_rounded),
+            );
+            final actions = FullscreenPracticeActions(
+              loop: player.loop,
+              enabled: player.canSeek,
+              onSetA: player.setA,
+              onSetB: player.setB,
+              onChangeLoop: player.toggleLoop,
+              speed: player.speed,
+              onOpenSpeed: player.ready ? () => _showSpeed(player) : null,
+            );
+            return SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              child: Column(
                 children: [
-                  _playPause(player),
-                  Expanded(
-                    child: Text(
-                      _timeLine(player),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12),
+                  if (narrow)
+                    Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [_playPause(player), actions, exit],
+                    )
+                  else
+                    Row(
+                      children: [
+                        _playPause(player),
+                        Expanded(child: time),
+                        actions,
+                        exit,
+                      ],
                     ),
-                  ),
-                  IconButton(
-                    tooltip: player.loop.enabled ? '暂停 A-B 循环' : '开启 A-B 循环',
-                    isSelected: player.loop.enabled,
-                    icon: const Icon(Icons.repeat_rounded),
-                    selectedIcon: const Icon(Icons.repeat_on_rounded),
-                    onPressed: player.canSeek && player.loop.range != null
-                        ? () => player.toggleLoop(!player.loop.enabled)
-                        : null,
-                  ),
-                  TextButton(
-                    onPressed: player.ready ? () => _showSpeed(player) : null,
-                    child: Text('${player.speed.toStringAsFixed(2)}x'),
-                  ),
-                  IconButton(
-                    key: const Key('youtube_exit_fullscreen'),
-                    onPressed: _toggleFullscreen,
-                    tooltip: '退出全屏',
-                    icon: const Icon(Icons.fullscreen_exit_rounded),
-                  ),
+                  _progress(player, segments, fullscreen: true),
+                  if (narrow) time,
                 ],
               ),
-              _progress(player, segments, fullscreen: true),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -466,6 +525,7 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
     duration: player.duration,
     position: player.position,
     segments: segments,
+    activeLoop: fullscreen ? player.loop : null,
     enabled: player.canSeek,
     onChanged: (_) {},
     onChangeEnd: (value) =>

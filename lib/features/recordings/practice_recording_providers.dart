@@ -20,6 +20,18 @@ final practiceRecordingRepositoryProvider =
       return DriftPracticeRecordingRepository(ref.watch(databaseProvider));
     });
 
+final practiceRecordingDraftRepositoryProvider =
+    Provider<PracticeRecordingDraftRepository>((ref) {
+      return DriftPracticeRecordingRepository(ref.watch(databaseProvider));
+    });
+
+final practiceRecordingDraftForSourceProvider = StreamProvider.autoDispose
+    .family<PracticeRecording?, String>((ref, sourceId) {
+      return ref
+          .watch(practiceRecordingDraftRepositoryProvider)
+          .watchLatestDraft(sourceId);
+    });
+
 final practiceRecordingsProvider = StreamProvider<List<PracticeRecording>>((
   ref,
 ) {

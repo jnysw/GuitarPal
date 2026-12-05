@@ -8,6 +8,7 @@ import 'package:guitar_pal/core/database/app_database.dart';
 import 'package:guitar_pal/core/database/database_providers.dart';
 import 'package:guitar_pal/domain/practice_source/practice_source.dart' as domain;
 import 'package:guitar_pal/features/library/data/drift_practice_source_repository.dart';
+import 'package:guitar_pal/features/player/presentation/fullscreen_practice_actions.dart';
 import 'package:guitar_pal/features/player/practice_player_screen.dart';
 import 'package:guitar_pal/features/player/widgets/precise_playback_speed_control.dart';
 import 'package:guitar_pal/features/segments/presentation/practice_segment_editor_sheet.dart';
@@ -132,6 +133,19 @@ void main() {
         Navigator.of(tester.element(slow)).pop();
         await _wait(tester, () => slow.evaluate().isEmpty);
         await seekTo(6500);
+        await seekTo(12000);
+        await tapWhenVisible(find.byKey(FullscreenPracticeActions.setAKey));
+        await _wait(
+          tester,
+          () => (slider().activeLoop?.start?.inSeconds ?? 0) > 10,
+        );
+        await seekTo(16000);
+        await tapWhenVisible(find.byKey(FullscreenPracticeActions.setBKey));
+        await _wait(tester, () => slider().activeLoop?.enabled == true);
+        expect(
+          slider().activeLoop!.end,
+          greaterThan(slider().activeLoop!.start!),
+        );
         await tapWhenVisible(exit);
         await _wait(tester, () => slow.evaluate().isNotEmpty);
         expect(tester.element(surface), same(element));

@@ -9,6 +9,10 @@ import '../../domain/practice_plan/practice_plan.dart';
 import '../../domain/practice_plan/practice_plan_progress.dart';
 import '../library/practice_source_providers.dart';
 import '../plans/practice_plan_providers.dart';
+import '../player/application/practice_resume.dart';
+import '../player/practice_resume_providers.dart';
+import '../segments/practice_segment_providers.dart';
+import '../segments/presentation/practice_segment_timecode.dart';
 
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
@@ -16,6 +20,15 @@ class HomeScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final sources = ref.watch(practiceSourcesProvider);
+    final bookmark = ref.watch(practiceResumeProvider).asData?.value;
+    final lastSource = bookmark == null
+        ? null
+        : sources.asData?.value
+              .where(
+                (source) =>
+                    source.id == bookmark.sourceId && source.canPracticeInApp,
+              )
+              .firstOrNull;
     return Scaffold(
       appBar: AppBar(title: const Text('今日')),
       body: SafeArea(
@@ -29,7 +42,10 @@ class HomeScreen extends ConsumerWidget {
                 children: [
                   const _TodayHeader(),
                   const SizedBox(height: 18),
-                  const _QuickStartCard(),
+                  if (bookmark != null && lastSource != null)
+                    _ResumePracticeCard(source: lastSource, bookmark: bookmark)
+                  else
+                    const _QuickStartCard(),
                   const SizedBox(height: 14),
                   const _TodayPlanCard(),
                   const SizedBox(height: 22),
@@ -40,6 +56,70 @@ class HomeScreen extends ConsumerWidget {
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ResumePracticeCard extends ConsumerWidget {
+  const _ResumePracticeCard({required this.source, required this.bookmark});
+
+  final PracticeSource source;
+  final PracticeResumeBookmark bookmark;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = Theme.of(context).colorScheme;
+    final segmentId = bookmark.segmentId;
+    final segment = segmentId == null
+        ? null
+        : ref.watch(practiceSegmentByIdProvider(segmentId)).asData?.value;
+    final position = Duration(seconds: bookmark.position.inSeconds);
+    final details = [
+      if (segment?.sourceId == source.id &&
+          segment?.start == bookmark.loopStart &&
+          segment?.end == bookmark.loopEnd)
+        segment!.title,
+      formatPracticeTimecode(position),
+      '${bookmark.speed.toStringAsFixed(2)}×',
+    ];
+
+    return Card.filled(
+      margin: EdgeInsets.zero,
+      color: colors.primaryContainer,
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              source.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                color: colors.onPrimaryContainer,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              details.join(' · '),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: colors.onPrimaryContainer),
+            ),
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              key: const Key('today_resume_practice'),
+              onPressed: () => context.push(
+                '/practice/${Uri.encodeComponent(source.id)}',
+                extra: bookmark.encode(),
+              ),
+              icon: const Icon(Icons.play_arrow_rounded),
+              label: const Text('继续上次练习'),
+            ),
+          ],
         ),
       ),
     );
@@ -426,7 +506,11 @@ class _RecentSourceTile extends StatelessWidget {
       ),
       subtitle: Text(
         '${_platformLabel(source.platform)} · '
-        '${source.canPracticeInApp ? '支持倍速与 A-B 循环' : source.instagramPreview != null ? '可在 App 内预览' : '原平台打开'}',
+        '${source.canPracticeInApp
+            ? '支持倍速与 A-B 循环'
+            : source.instagramPreview != null
+            ? '可在 App 内预览'
+            : '原平台打开'}',
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),

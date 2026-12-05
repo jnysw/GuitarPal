@@ -14,16 +14,21 @@ import '../../media/playback/loop_controller.dart';
 import '../plans/application/practice_player_session_tracker.dart';
 import '../plans/practice_plan_providers.dart';
 import '../recordings/presentation/practice_recording_panel.dart';
+import '../recordings/practice_recording_providers.dart';
 import 'presentation/fullscreen_controls_visibility.dart';
 import 'presentation/fullscreen_local_video_controls.dart';
+import 'presentation/fullscreen_practice_actions.dart';
 import 'widgets/video_analysis_panel.dart';
 import 'widgets/practice_workspace.dart';
+import 'widgets/precise_playback_speed_control.dart';
 import 'widgets/video_chord_playback_strip.dart';
 import '../audio_tools/domain/legacy_algorithm_models.dart';
 import '../audio_tools/domain/algorithm_task.dart';
 import '../segments/practice_segment_providers.dart';
 import '../segments/presentation/practice_segment_editor_sheet.dart';
 import '../segments/presentation/practice_segment_timecode.dart';
+import 'application/practice_resume.dart';
+import 'practice_resume_providers.dart';
 
 class LocalVideoPlayerScreen extends ConsumerStatefulWidget {
   const LocalVideoPlayerScreen({
@@ -31,6 +36,8 @@ class LocalVideoPlayerScreen extends ConsumerStatefulWidget {
     this.initialSegment,
     this.planId,
     this.defaultPlaybackSpeed = 1.0,
+    this.resumeBookmark,
+    this.resumeSegment,
     super.key,
   });
 
@@ -38,6 +45,8 @@ class LocalVideoPlayerScreen extends ConsumerStatefulWidget {
   final PracticeSegment? initialSegment;
   final String? planId;
   final double defaultPlaybackSpeed;
+  final PracticeResumeBookmark? resumeBookmark;
+  final PracticeSegment? resumeSegment;
 
   @override
   ConsumerState<LocalVideoPlayerScreen> createState() =>
@@ -48,7 +57,9 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     with WidgetsBindingObserver {
   LocalVideoPlaybackController? _controller;
   late final PracticePlayerSessionTracker _sessionRecorder;
+  late final PracticeResumeBinding _resume;
   bool _didApplyInitialPlaybackState = false;
+  bool _resumeReady = false;
   bool _isFullscreen = false;
   bool _fullscreenTransitionInProgress = false;
   bool _recordingWorkflowActive = false;
@@ -92,6 +103,11 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
       planId: widget.planId,
       initialSegment: widget.initialSegment,
     );
+    _resume = PracticeResumeBinding(
+      ref.read(practiceResumeProvider.notifier),
+      sourceId: widget.source.id,
+      initialSegment: widget.initialSegment,
+    );
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -101,6 +117,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
       _sessionRecorder.resume();
     } else {
       _sessionRecorder.suspend();
+      unawaited(_resume.checkpoint());
       unawaited(_checkpointSession());
       unawaited(_controller?.pause());
     }
@@ -111,6 +128,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     WidgetsBinding.instance.removeObserver(this);
     final controller = _controller;
     _trackPlayback();
+    unawaited(_resume.checkpoint());
     controller?.removeListener(_applyInitialPlaybackStateWhenReady);
     controller?.removeListener(_trackPlayback);
     controller?.dispose();
@@ -137,13 +155,30 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     unawaited(controller.requestSnapshot());
   }
 
-  void _trackPlayback() {
+  void _trackPlayback({bool resumeBaseline = false}) {
     final controller = _controller;
     if (controller == null) return;
     _sessionRecorder.observe(
-      isPlaying: controller.isPlaying,
+      isPlaying:
+          (widget.resumeBookmark == null || _resumeReady) &&
+          controller.isPlaying,
       loop: controller.loopController,
     );
+    if (!_resumeReady || !controller.isReady) return;
+    _resume.observe(
+      position: controller.position,
+      duration: controller.duration,
+      speed: controller.speed,
+      isPlaying: controller.isPlaying,
+      loop: controller.loopController,
+      planId: _sessionRecorder.activePlanId,
+      initial: resumeBaseline,
+    );
+  }
+
+  void _selectSegment(PracticeSegment segment) {
+    _sessionRecorder.selectSegment(segment);
+    _resume.selectSegment(segment);
   }
 
   Future<void> _finishSession() async {
@@ -168,7 +203,8 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     if (_didApplyInitialPlaybackState ||
         controller == null ||
         !controller.isReady ||
-        (segment != null && controller.duration <= Duration.zero)) {
+        ((segment != null || widget.resumeBookmark != null) &&
+            controller.duration <= Duration.zero)) {
       return;
     }
     _didApplyInitialPlaybackState = true;
@@ -180,6 +216,14 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     PracticeSegment? segment,
   ) async {
     try {
+      if (widget.resumeBookmark case final bookmark?) {
+        if (widget.resumeSegment case final selected?) _selectSegment(selected);
+        await controller.pause();
+        bookmark.applyLoop(controller.loopController, controller.duration);
+        await controller.seek(bookmark.positionFor(controller.duration));
+        await controller.setSpeed(bookmark.speed);
+        return;
+      }
       if (segment != null) {
         await controller.activateLoopRange(
           LoopRange(start: segment.start, end: segment.end),
@@ -190,6 +234,11 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
       );
     } on Object {
       if (mounted) _showMessage('无法应用初始练习设置');
+    } finally {
+      if (mounted && identical(_controller, controller)) {
+        _resumeReady = true;
+        _trackPlayback(resumeBaseline: true);
+      }
     }
   }
 
@@ -261,7 +310,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
             preferredSpeed: value.preferredSpeed,
             sourceDuration: controller.duration,
           );
-      _sessionRecorder.selectSegment(created);
+      _selectSegment(created);
       await controller.activateLoopRange(
         LoopRange(start: created.start, end: created.end),
       );
@@ -278,7 +327,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     final controller = _controller;
     if (controller == null) return;
     try {
-      _sessionRecorder.selectSegment(segment);
+      _selectSegment(segment);
       await controller.activateLoopRange(
         LoopRange(start: segment.start, end: segment.end),
       );
@@ -324,7 +373,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
             preferredSpeed: value.preferredSpeed,
             sourceDuration: controller.duration,
           );
-      _sessionRecorder.selectSegment(updated);
+      _selectSegment(updated);
       await controller.activateLoopRange(
         LoopRange(start: updated.start, end: updated.end),
       );
@@ -409,6 +458,12 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     }
 
     final segments = ref.watch(practiceSegmentsProvider(widget.source.id));
+    final hasDraft =
+        ref
+            .watch(practiceRecordingDraftForSourceProvider(widget.source.id))
+            .asData
+            ?.value !=
+        null;
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
     return PopScope(
       canPop: !_isFullscreen,
@@ -426,6 +481,11 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
                   overflow: TextOverflow.ellipsis,
                 ),
                 actions: [
+                  if (hasDraft && _workspaceIndex != 2)
+                    TextButton(
+                      onPressed: () => setState(() => _workspaceIndex = 2),
+                      child: const Text('录音草稿'),
+                    ),
                   if (kDebugMode)
                     AnimatedBuilder(
                       animation: _controller ?? kAlwaysCompleteAnimation,
@@ -574,7 +634,10 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
                           onCalibrate: (task) async {
                             await _toggleFullscreen();
                             if (mounted) {
-                              _openAnalysis(AlgorithmOperation.chords, calibrate: task);
+                              _openAnalysis(
+                                AlgorithmOperation.chords,
+                                calibrate: task,
+                              );
                             }
                           },
                         ),
@@ -631,7 +694,8 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
                                             _controller!.duration >
                                                 Duration.zero,
                                         requestedOperation: _requestedAnalysis,
-                                        requestedChordCalibration: _requestedChordCalibration,
+                                        requestedChordCalibration:
+                                            _requestedChordCalibration,
                                         requestRevision: _analysisRevision,
                                         onSaveLoop: _saveCurrentLoop,
                                         recordingActive:
@@ -746,6 +810,26 @@ class _FullscreenTransport extends StatelessWidget {
           unawaited(controller.seekRelative(const Duration(seconds: -5))),
       onSeekForward: () =>
           unawaited(controller.seekRelative(const Duration(seconds: 5))),
+      practiceActions: FullscreenPracticeActions(
+        loop: controller.loopController,
+        enabled: canControl,
+        onSetA: controller.setLoopStart,
+        onSetB: controller.setLoopEnd,
+        onChangeLoop: controller.setLoopEnabled,
+        speed: controller.speed,
+        onOpenSpeed: controller.isReady
+            ? () => showFullscreenPlaybackSpeedSheet(
+                context: context,
+                player: controller,
+                buildControl: (_) => PrecisePlaybackSpeedControl(
+                  value: controller.speed,
+                  enabled: controller.isReady,
+                  onChanged: (_) {},
+                  onChangeEnd: (value) => unawaited(controller.setSpeed(value)),
+                ),
+              )
+            : null,
+      ),
       onSegmentTap: onActivateSegment,
       volume: controller.volume,
       volumeEnabled: controller.isReady,

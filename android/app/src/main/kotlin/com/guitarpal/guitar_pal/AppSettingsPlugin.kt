@@ -32,6 +32,16 @@ class AppSettingsPlugin(
             )
 
             "save" -> save(call, result)
+            "loadPracticeResume" -> result.success(preferences.getString(practiceResumeKey, null))
+            "savePracticeResume" -> {
+                val bookmark = call.arguments as? String
+                if (bookmark.isNullOrEmpty() || bookmark.length > 4096) {
+                    result.error("invalid_practice_resume", "练习进度无效", null)
+                } else {
+                    preferences.edit().putString(practiceResumeKey, bookmark).apply()
+                    result.success(null)
+                }
+            }
             else -> result.notImplemented()
         }
     }
@@ -64,6 +74,7 @@ class AppSettingsPlugin(
         private const val preferencesName = "guitarpal_app_settings"
         private const val themeModeKey = "theme_mode"
         private const val defaultPlaybackSpeedKey = "default_playback_speed"
+        private const val practiceResumeKey = "practice_resume"
         private val supportedThemeModes = setOf("system", "light", "dark")
     }
 }

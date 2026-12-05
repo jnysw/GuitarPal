@@ -20,6 +20,7 @@ import '../features/library/practice_source_detail_screen.dart';
 import '../features/plans/plan_overview_screen.dart';
 import '../features/plans/plan_editor_screen.dart';
 import '../features/plans/practice_reminder_settings_screen.dart';
+import '../features/player/application/practice_resume.dart';
 import '../features/player/practice_player_screen.dart';
 import '../features/profile/account_and_sync_screen.dart';
 import '../features/profile/profile_screen.dart';
@@ -213,11 +214,17 @@ final GoRouter appRouter = GoRouter(
     ),
     GoRoute(
       path: '/practice/:sourceId',
-      builder: (context, state) => PracticePlayerRouteScreen(
-        sourceId: state.pathParameters['sourceId']!,
-        segmentId: state.uri.queryParameters['segmentId'],
-        planId: state.uri.queryParameters['planId'],
-      ),
+      builder: (context, state) {
+        final extra = state.extra;
+        return PracticePlayerRouteScreen(
+          sourceId: state.pathParameters['sourceId']!,
+          segmentId: state.uri.queryParameters['segmentId'],
+          planId: state.uri.queryParameters['planId'],
+          resumeBookmark: extra is String
+              ? PracticeResumeBookmark.decode(extra)
+              : null,
+        );
+      },
     ),
   ],
 );
