@@ -20,11 +20,14 @@ class YouTubePlaybackController extends ChangeNotifier {
   bool isPlaying = false;
   String? error;
   bool _closed = false;
+  bool _playIntent = false;
+  int _pendingManualSeeks = 0;
 
   bool get canSeek => ready && duration > Duration.zero;
 
   void reset() {
     ready = isPlaying = false;
+    _playIntent = false;
     position = duration = Duration.zero;
     speed = 1;
     rates = const [1];
@@ -61,6 +64,8 @@ class YouTubePlaybackController extends ChangeNotifier {
     final state = decoded['state'];
     ready = true;
     isPlaying = state == 1;
+    if (isPlaying) _playIntent = true;
+    if (state == 2) _playIntent = false;
     duration = _time(decoded['duration']);
     position = _time(decoded['position']);
     speed = _rate(decoded['rate']) ?? 1;
@@ -69,9 +74,12 @@ class YouTubePlaybackController extends ChangeNotifier {
       final valid = offeredRates.map(_rate).nonNulls.toSet().toList()..sort();
       rates = valid.isEmpty ? const [1] : valid;
     }
-    final ended = state == 0;
-    if (canSeek && loop.enabled && (isPlaying || ended)) {
-      final target = loop.seekTargetFor(ended ? duration : position);
+    final ended = state == 0 && _playIntent;
+    if (canSeek && _pendingManualSeeks == 0) {
+      final target = loop.seekTargetFor(
+        ended ? duration : position,
+        isAdvancing: isPlaying || ended,
+      );
       if (target != null) {
         unawaited(_command('seek(${target.inMilliseconds / 1000}, $ended)'));
       }
@@ -79,14 +87,27 @@ class YouTubePlaybackController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> playPause() => _command(isPlaying ? 'pause()' : 'play()');
+  Future<void> playPause() {
+    if (isPlaying) return pause();
+    _playIntent = true;
+    return _command('play()');
+  }
 
-  Future<void> pause() => _command('pause()');
+  Future<void> pause() {
+    _playIntent = false;
+    return _command('pause()');
+  }
 
   Future<void> seek(Duration target) async {
     if (!canSeek) return;
     final ms = target.inMilliseconds.clamp(0, duration.inMilliseconds);
-    await _command('seek(${ms / 1000}, false)');
+    loop.onManualSeek(Duration(milliseconds: ms));
+    _pendingManualSeeks++;
+    try {
+      await _command('seek(${ms / 1000}, false)');
+    } finally {
+      _pendingManualSeeks--;
+    }
   }
 
   Future<void> setSpeed(double preferred) {

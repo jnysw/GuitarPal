@@ -151,7 +151,9 @@ class LocalVideoPlaybackController extends ChangeNotifier {
   String? playerError;
 
   bool _loopSeekInProgress = false;
+  int _pendingManualSeeks = 0;
   bool _disposed = false;
+  int _pauseRevision = 0;
   bool stemsLoaded = false, stemsActive = false, _playIntent = false;
 
   void onNativeState(Map<String, Object?> state) {
@@ -197,6 +199,7 @@ class LocalVideoPlaybackController extends ChangeNotifier {
 
   Future<void> pause() {
     _playIntent = false;
+    _pauseRevision++;
     return _run(_bridge.pause);
   }
 
@@ -251,6 +254,16 @@ class LocalVideoPlaybackController extends ChangeNotifier {
 
   Future<void> seek(Duration value) async {
     final target = _clampPosition(value);
+    loopController.onManualSeek(target);
+    _pendingManualSeeks++;
+    try {
+      await _seekTo(target);
+    } finally {
+      _pendingManualSeeks--;
+    }
+  }
+
+  Future<void> _seekTo(Duration target) async {
     position = target;
     _notify();
     await _run(() => _bridge.seek(target));
@@ -317,18 +330,22 @@ class LocalVideoPlaybackController extends ChangeNotifier {
   }
 
   void _applyLoopIfNeeded({bool resumeAtEnd = false}) {
-    if (_loopSeekInProgress) return;
-    final target = loopController.seekTargetFor(position);
+    if (_loopSeekInProgress || _pendingManualSeeks != 0) return;
+    final target = loopController.seekTargetFor(
+      position,
+      isAdvancing: isPlaying || resumeAtEnd,
+    );
     if (target == null) return;
     _loopSeekInProgress = true;
     unawaited(_seekForLoop(target, resume: isPlaying || resumeAtEnd));
   }
 
   Future<void> _seekForLoop(Duration target, {required bool resume}) async {
+    final pauseRevision = _pauseRevision;
     try {
       if (_disposed) return;
-      await seek(target);
-      if (resume && !_disposed) await play();
+      await _seekTo(target);
+      if (resume && !_disposed && pauseRevision == _pauseRevision) await play();
       await Future<void>.delayed(const Duration(milliseconds: 250));
     } finally {
       _loopSeekInProgress = false;

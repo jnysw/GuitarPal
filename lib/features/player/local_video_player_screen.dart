@@ -11,7 +11,7 @@ import '../../domain/practice_segment/practice_segment.dart';
 import '../../domain/practice_source/practice_source.dart';
 import '../../media/playback/local_video_playback_controller.dart';
 import '../../media/playback/loop_controller.dart';
-import '../plans/application/practice_playback_session_recorder.dart';
+import '../plans/application/practice_player_session_tracker.dart';
 import '../plans/practice_plan_providers.dart';
 import '../recordings/presentation/practice_recording_panel.dart';
 import 'presentation/fullscreen_controls_visibility.dart';
@@ -47,7 +47,7 @@ class LocalVideoPlayerScreen extends ConsumerStatefulWidget {
 class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     with WidgetsBindingObserver {
   LocalVideoPlaybackController? _controller;
-  late final PracticePlaybackSessionRecorder _sessionRecorder;
+  late final PracticePlayerSessionTracker _sessionRecorder;
   bool _didApplyInitialPlaybackState = false;
   bool _isFullscreen = false;
   bool _fullscreenTransitionInProgress = false;
@@ -86,13 +86,12 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
   @override
   void initState() {
     super.initState();
-    _sessionRecorder = ref
-        .read(practiceSessionServiceProvider)
-        .trackPlayback(
-          sourceId: widget.source.id,
-          planId: widget.planId,
-          segmentId: widget.initialSegment?.id,
-        );
+    _sessionRecorder = PracticePlayerSessionTracker(
+      ref.read(practiceSessionServiceProvider),
+      sourceId: widget.source.id,
+      planId: widget.planId,
+      initialSegment: widget.initialSegment,
+    );
     WidgetsBinding.instance.addObserver(this);
   }
 
@@ -143,7 +142,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     if (controller == null) return;
     _sessionRecorder.observe(
       isPlaying: controller.isPlaying,
-      completedLoops: controller.loopController.totalCompletedLoops,
+      loop: controller.loopController,
     );
   }
 
@@ -262,6 +261,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
             preferredSpeed: value.preferredSpeed,
             sourceDuration: controller.duration,
           );
+      _sessionRecorder.selectSegment(created);
       await controller.activateLoopRange(
         LoopRange(start: created.start, end: created.end),
       );
@@ -278,6 +278,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     final controller = _controller;
     if (controller == null) return;
     try {
+      _sessionRecorder.selectSegment(segment);
       await controller.activateLoopRange(
         LoopRange(start: segment.start, end: segment.end),
       );
@@ -323,6 +324,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
             preferredSpeed: value.preferredSpeed,
             sourceDuration: controller.duration,
           );
+      _sessionRecorder.selectSegment(updated);
       await controller.activateLoopRange(
         LoopRange(start: updated.start, end: updated.end),
       );
@@ -622,7 +624,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
                                         embedded: true,
                                         path: path,
                                         controller: _controller!,
-                                        planId: widget.planId,
+                                        planId: _sessionRecorder.activePlanId,
                                         enabled:
                                             !_recordingWorkflowActive &&
                                             _controller!.isReady &&
@@ -641,7 +643,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
                                     'local_recording_${widget.source.id}',
                                   ),
                                   sourceId: widget.source.id,
-                                  planId: widget.planId,
+                                  planId: _sessionRecorder.activePlanId,
                                   enabled:
                                       _controller!.isReady &&
                                       _controller!.duration > Duration.zero,

@@ -17,7 +17,7 @@ import '../../media/adapters/bilibili_player_uri_builder.dart';
 import '../../media/playback/bilibili_web_playback_controller.dart';
 import '../../media/playback/loop_controller.dart';
 import '../library/practice_source_providers.dart';
-import '../plans/application/practice_playback_session_recorder.dart';
+import '../plans/application/practice_player_session_tracker.dart';
 import '../plans/practice_plan_providers.dart';
 import '../recordings/presentation/practice_recording_panel.dart';
 import 'presentation/fullscreen_controls_visibility.dart';
@@ -50,7 +50,7 @@ class _BilibiliWebPlayerScreenState
     with WidgetsBindingObserver {
   WebViewController? _webController;
   BilibiliWebPlaybackController? _playbackController;
-  late final PracticePlaybackSessionRecorder _sessionRecorder;
+  late final PracticePlayerSessionTracker _sessionRecorder;
   Uri? _playerUri;
   bool _didApplyInitialPlaybackState = false;
   bool _didPersistDuration = false;
@@ -65,13 +65,12 @@ class _BilibiliWebPlayerScreenState
   @override
   void initState() {
     super.initState();
-    _sessionRecorder = ref
-        .read(practiceSessionServiceProvider)
-        .trackPlayback(
-          sourceId: widget.source.id,
-          planId: widget.planId,
-          segmentId: widget.initialSegment?.id,
-        );
+    _sessionRecorder = PracticePlayerSessionTracker(
+      ref.read(practiceSessionServiceProvider),
+      sourceId: widget.source.id,
+      planId: widget.planId,
+      initialSegment: widget.initialSegment,
+    );
     WidgetsBinding.instance.addObserver(this);
     _playerUri = const BilibiliPlayerUriBuilder().build(widget.source);
     final uri = _playerUri;
@@ -163,7 +162,7 @@ class _BilibiliWebPlayerScreenState
     if (controller == null) return;
     _sessionRecorder.observe(
       isPlaying: controller.isPlaying,
-      completedLoops: controller.loopController.totalCompletedLoops,
+      loop: controller.loopController,
     );
   }
 
@@ -361,6 +360,7 @@ class _BilibiliWebPlayerScreenState
     }
 
     try {
+      _sessionRecorder.selectSegment(created);
       await controller.activateLoopRange(
         LoopRange(start: created.start, end: created.end),
       );
@@ -375,6 +375,7 @@ class _BilibiliWebPlayerScreenState
     final controller = _playbackController;
     if (controller == null) return;
     try {
+      _sessionRecorder.selectSegment(segment);
       await controller.activateLoopRange(
         LoopRange(start: segment.start, end: segment.end),
       );
@@ -435,6 +436,7 @@ class _BilibiliWebPlayerScreenState
     }
 
     try {
+      _sessionRecorder.selectSegment(updated);
       await controller.activateLoopRange(
         LoopRange(start: updated.start, end: updated.end),
       );
@@ -677,7 +679,7 @@ class _BilibiliWebPlayerScreenState
                               'bilibili_recording_${widget.source.id}',
                             ),
                             sourceId: widget.source.id,
-                            planId: widget.planId,
+                            planId: _sessionRecorder.activePlanId,
                             enabled:
                                 playbackController.bridgeReady &&
                                 playbackController.duration > Duration.zero,

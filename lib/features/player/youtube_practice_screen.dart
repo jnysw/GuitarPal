@@ -16,7 +16,7 @@ import '../../media/playback/loop_controller.dart';
 import '../../media/playback/youtube_playback_controller.dart';
 import '../../media/playback/youtube_player_document.dart';
 import '../library/practice_source_providers.dart';
-import '../plans/application/practice_playback_session_recorder.dart';
+import '../plans/application/practice_player_session_tracker.dart';
 import '../plans/practice_plan_providers.dart';
 import '../segments/practice_segment_providers.dart';
 import '../segments/presentation/practice_segment_editor_sheet.dart';
@@ -49,7 +49,7 @@ class YouTubePracticeScreen extends ConsumerStatefulWidget {
 class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
     with WidgetsBindingObserver {
   static const _display = MethodChannel('com.guitarpal/playback_display');
-  late final PracticePlaybackSessionRecorder _session;
+  late final PracticePlayerSessionTracker _session;
   WebViewController? _web;
   YouTubePlaybackController? _player;
   Timer? _loadTimeout;
@@ -71,13 +71,12 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _session = ref
-        .read(practiceSessionServiceProvider)
-        .trackPlayback(
-          sourceId: widget.source.id,
-          planId: widget.planId,
-          segmentId: widget.initialSegment?.id,
-        );
+    _session = PracticePlayerSessionTracker(
+      ref.read(practiceSessionServiceProvider),
+      sourceId: widget.source.id,
+      planId: widget.planId,
+      initialSegment: widget.initialSegment,
+    );
     final platform = WebViewPlatform.instance;
     if (platform == null) return;
     final controller = platform is WebKitWebViewPlatform
@@ -166,7 +165,7 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
     final player = _player!;
     _session.observe(
       isPlaying: _foreground && player.isPlaying,
-      completedLoops: player.loop.totalCompletedLoops,
+      loop: player.loop,
     );
     if (player.ready || player.error != null) _loadTimeout?.cancel();
     if (!player.canSeek) return;
@@ -197,6 +196,9 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
 
   Future<void> _activate(PracticeSegment segment) async {
     final player = _player!;
+    if (player.canSeek && segment.end <= player.duration) {
+      _session.selectSegment(segment);
+    }
     final applied = await player.activateRange(
       LoopRange(start: segment.start, end: segment.end),
     );
