@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -8,6 +10,29 @@ import '../../domain/practice_plan/practice_plan.dart';
 import '../../domain/practice_plan/reminder_time.dart';
 import 'practice_plan_providers.dart';
 import 'practice_reminder_providers.dart';
+
+final _reminderSystemStatusProvider = FutureProvider.autoDispose((ref) async {
+  final gateway = ref.watch(practiceReminderGatewayProvider);
+  final permission = await gateway.getPermissionStatus();
+  return (
+    permission: permission,
+    canScheduleExactAlarms: permission == ReminderPermissionStatus.granted
+        ? await gateway.canScheduleExactAlarms()
+        : null,
+  );
+});
+
+final _reminderClockProvider = Provider.autoDispose<DateTime>((ref) {
+  final now = DateTime.now();
+  final nextMinute = Duration(
+    milliseconds:
+        Duration.millisecondsPerMinute -
+        now.millisecondsSinceEpoch % Duration.millisecondsPerMinute,
+  );
+  final timer = Timer(nextMinute, ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return now;
+});
 
 class PracticeReminderSettingsScreen extends ConsumerStatefulWidget {
   const PracticeReminderSettingsScreen({this.planId, super.key});
@@ -21,64 +46,68 @@ class PracticeReminderSettingsScreen extends ConsumerStatefulWidget {
 
 class _PracticeReminderSettingsScreenState
     extends ConsumerState<PracticeReminderSettingsScreen> {
-  final Set<String> _busyPlanIds = {};
+  late final AppLifecycleListener _lifecycleListener;
+  String? _busyPlanId;
+  ReminderPermissionStatus? _lastPermissionRequest;
 
-  Future<bool> _ensurePermission() async {
-    final status = await ref
-        .read(practiceReminderGatewayProvider)
-        .requestPermission();
-    if (!mounted) return false;
-    switch (status) {
-      case ReminderPermissionStatus.granted:
-        return true;
-      case ReminderPermissionStatus.denied:
-        _showMessage('通知权限未开启，暂时无法启用练习提醒');
-        return false;
-      case ReminderPermissionStatus.unsupported:
-        _showMessage('当前设备暂不支持练习提醒');
-        return false;
-    }
+  @override
+  void initState() {
+    super.initState();
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () {
+        ref.invalidate(_reminderSystemStatusProvider);
+        ref.invalidate(_reminderClockProvider);
+      },
+    );
+  }
+
+  @override
+  void dispose() {
+    _lifecycleListener.dispose();
+    super.dispose();
   }
 
   Future<void> _setReminder(
     PracticePlan plan,
     ReminderTime? reminderTime,
   ) async {
-    if (_busyPlanIds.contains(plan.id)) return;
-    setState(() => _busyPlanIds.add(plan.id));
+    if (_busyPlanId != null) return;
+    setState(() => _busyPlanId = plan.id);
     try {
-      await ref
+      final saved = await ref
           .read(practicePlanServiceProvider)
           .updateReminder(plan, reminderTime);
-      if (mounted) {
-        _showMessage(
-          reminderTime == null
-              ? '已关闭「${plan.name}」的练习提醒'
-              : '提醒已更新为 ${reminderTime.hhmm}',
-        );
+      if (!mounted) return;
+      if (reminderTime == null) {
+        _showMessage('已关闭「${plan.name}」的练习提醒');
+        return;
       }
+
+      final gateway = ref.read(practiceReminderGatewayProvider);
+      final status = plan.reminderTime == null
+          ? await gateway.requestPermission()
+          : await gateway.getPermissionStatus() ??
+                await gateway.requestPermission();
+      if (!mounted) return;
+      _lastPermissionRequest = status;
+      ref.invalidate(_reminderSystemStatusProvider);
+      _showMessage(switch (status) {
+        ReminderPermissionStatus.granted =>
+          saved.nextReminderAfter(DateTime.now()) == null
+              ? '提醒时间已保存，计划有效期内已无可提醒的时间'
+              : '已保存 ${reminderTime.hhmm} 的提醒',
+        ReminderPermissionStatus.denied ||
+        ReminderPermissionStatus.unavailable => '提醒时间已保存，请检查系统通知权限',
+        ReminderPermissionStatus.unsupported => '提醒时间已保存，当前设备暂不支持练习提醒',
+      });
     } on Object {
       if (mounted) _showMessage('提醒设置保存失败，请稍后重试');
     } finally {
-      if (mounted) setState(() => _busyPlanIds.remove(plan.id));
+      if (mounted) setState(() => _busyPlanId = null);
     }
-  }
-
-  Future<void> _toggleReminder(PracticePlan plan, bool enabled) async {
-    if (!enabled) {
-      await _setReminder(plan, null);
-      return;
-    }
-    if (!await _ensurePermission()) return;
-    await _setReminder(
-      plan,
-      plan.reminderTime ?? ReminderTime(hour: 20, minute: 0),
-    );
   }
 
   Future<void> _pickReminderTime(PracticePlan plan) async {
-    if (plan.reminderTime == null && !await _ensurePermission()) return;
-    if (!mounted) return;
     final initial = plan.reminderTime ?? ReminderTime(hour: 20, minute: 0);
     final selected = await showTimePicker(
       context: context,
@@ -94,6 +123,20 @@ class _PracticeReminderSettingsScreenState
     );
   }
 
+  Future<void> _openNotificationSettings() async {
+    final opened = await ref
+        .read(practiceReminderGatewayProvider)
+        .openNotificationSettings();
+    if (!opened && mounted) _showMessage('请在系统设置中开启应用通知和练习提醒');
+  }
+
+  Future<void> _openExactAlarmSettings() async {
+    final opened = await ref
+        .read(practiceReminderGatewayProvider)
+        .openExactAlarmSettings();
+    if (!opened && mounted) _showMessage('请在系统设置的「闹钟和提醒」中允许此应用');
+  }
+
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -103,6 +146,9 @@ class _PracticeReminderSettingsScreenState
   @override
   Widget build(BuildContext context) {
     final plans = ref.watch(practicePlansProvider);
+    final systemStatus = ref.watch(_reminderSystemStatusProvider).value;
+    final permission = systemStatus?.permission ?? _lastPermissionRequest;
+    final now = ref.watch(_reminderClockProvider);
     final singlePlan = widget.planId != null;
     return Scaffold(
       appBar: AppBar(title: Text(singlePlan ? '计划提醒' : '练习提醒')),
@@ -142,12 +188,40 @@ class _PracticeReminderSettingsScreenState
                   singlePlan: singlePlan,
                 ),
                 const SizedBox(height: 16),
+                if (permission == ReminderPermissionStatus.denied ||
+                    permission == ReminderPermissionStatus.unavailable) ...[
+                  _ReminderSystemSetting(
+                    icon: Icons.notifications_off_outlined,
+                    message: '请开启系统通知，已保存的练习提醒才会送达。',
+                    actionLabel: '打开通知设置',
+                    onPressed: _openNotificationSettings,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (enabledCount > 0 &&
+                    systemStatus?.canScheduleExactAlarms == false) ...[
+                  _ReminderSystemSetting(
+                    icon: Icons.alarm_outlined,
+                    message: '系统可能延后发送练习提醒。允许准点提醒后，系统会按设定时间触发。',
+                    actionLabel: '允许准点提醒',
+                    onPressed: _openExactAlarmSettings,
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 for (final plan in visible) ...[
                   _ReminderPlanCard(
                     plan: plan,
-                    busy: _busyPlanIds.contains(plan.id),
-                    onToggle: (enabled) => _toggleReminder(plan, enabled),
-                    onPickTime: () => _pickReminderTime(plan),
+                    busy: _busyPlanId == plan.id,
+                    nextReminder: plan.nextReminderAfter(now),
+                    onToggle: _busyPlanId != null
+                        ? null
+                        : (enabled) => _setReminder(
+                            plan,
+                            enabled ? ReminderTime(hour: 20, minute: 0) : null,
+                          ),
+                    onPickTime: _busyPlanId != null
+                        ? null
+                        : () => _pickReminderTime(plan),
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -194,7 +268,47 @@ class _ReminderHeader extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 8),
-            const Text('提醒日期沿用计划的练习日和有效期；系统可能因省电策略略有延迟。'),
+            const Text('提醒按计划设定的练习日和有效期发送。'),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReminderSystemSetting extends StatelessWidget {
+  const _ReminderSystemSetting({
+    required this.icon,
+    required this.message,
+    required this.actionLabel,
+    required this.onPressed,
+  });
+
+  final IconData icon;
+  final String message;
+  final String actionLabel;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card.filled(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(icon),
+                const SizedBox(width: 12),
+                Expanded(child: Text(message)),
+              ],
+            ),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(onPressed: onPressed, child: Text(actionLabel)),
+            ),
           ],
         ),
       ),
@@ -206,14 +320,16 @@ class _ReminderPlanCard extends StatelessWidget {
   const _ReminderPlanCard({
     required this.plan,
     required this.busy,
+    required this.nextReminder,
     required this.onToggle,
     required this.onPickTime,
   });
 
   final PracticePlan plan;
   final bool busy;
-  final ValueChanged<bool> onToggle;
-  final VoidCallback onPickTime;
+  final DateTime? nextReminder;
+  final ValueChanged<bool>? onToggle;
+  final VoidCallback? onPickTime;
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +345,7 @@ class _ReminderPlanCard extends StatelessWidget {
             SwitchListTile(
               key: ValueKey('plan_reminder_switch_${plan.id}'),
               value: reminder != null,
-              onChanged: busy ? null : onToggle,
+              onChanged: onToggle,
               title: Text(
                 plan.name,
                 style: const TextStyle(fontWeight: FontWeight.w700),
@@ -250,6 +366,19 @@ class _ReminderPlanCard extends StatelessWidget {
                           : Icons.notifications_active_rounded,
                     ),
             ),
+            if (reminder != null) ...[
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                child: Text(
+                  nextReminder == null
+                      ? '计划有效期内已无可提醒的时间'
+                      : '下次预定提醒 · '
+                            '${_formatDate(CalendarDate.fromDateTime(nextReminder!))} '
+                            '${TimeOfDay.fromDateTime(nextReminder!).format(context)}',
+                ),
+              ),
+            ],
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
@@ -265,7 +394,7 @@ class _ReminderPlanCard extends StatelessWidget {
               alignment: Alignment.centerRight,
               child: OutlinedButton.icon(
                 key: ValueKey('plan_reminder_time_${plan.id}'),
-                onPressed: busy ? null : onPickTime,
+                onPressed: onPickTime,
                 icon: const Icon(Icons.schedule_rounded),
                 label: Text(
                   reminder == null ? '选择时间并开启' : '修改时间 ${reminder.hhmm}',

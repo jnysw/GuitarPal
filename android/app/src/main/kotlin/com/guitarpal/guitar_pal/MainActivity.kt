@@ -12,7 +12,9 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private var pendingSharedText: String? = null
+    private var pendingReminderPlanId: String? = null
     private var shareChannel: MethodChannel? = null
+    private var reminderNavigationChannel: MethodChannel? = null
     private var playbackDisplayChannel: MethodChannel? = null
     private var localVideoImportPlugin: LocalVideoImportPlugin? = null
     private var practiceReminderPlugin: PracticeReminderPlugin? = null
@@ -25,6 +27,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         pendingSharedText = extractSharedText(intent)
+        pendingReminderPlanId = takeReminderPlanId(intent)
         super.onCreate(savedInstanceState)
     }
 
@@ -86,6 +89,19 @@ class MainActivity : FlutterActivity() {
                 }
             }
         }
+        reminderNavigationChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            REMINDER_NAVIGATION_CHANNEL,
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                if (call.method == "takePendingPlanId") {
+                    result.success(pendingReminderPlanId)
+                    pendingReminderPlanId = null
+                } else {
+                    result.notImplemented()
+                }
+            }
+        }
         localVideoImportPlugin = LocalVideoImportPlugin(
             this,
             flutterEngine.dartExecutor.binaryMessenger,
@@ -111,6 +127,10 @@ class MainActivity : FlutterActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        takeReminderPlanId(intent)?.let { planId ->
+            pendingReminderPlanId = planId
+            reminderNavigationChannel?.invokeMethod("reminderOpened", null)
+        }
         val sharedText = extractSharedText(intent) ?: return
         val channel = shareChannel
         if (channel == null) {
@@ -169,6 +189,8 @@ class MainActivity : FlutterActivity() {
         playbackDisplayChannel = null
         shareChannel?.setMethodCallHandler(null)
         shareChannel = null
+        reminderNavigationChannel?.setMethodCallHandler(null)
+        reminderNavigationChannel = null
         localVideoImportPlugin?.dispose()
         localVideoImportPlugin = null
         practiceReminderPlugin?.dispose()
@@ -210,9 +232,16 @@ class MainActivity : FlutterActivity() {
             ?.takeIf { it.isNotEmpty() }
     }
 
+    private fun takeReminderPlanId(intent: Intent?): String? {
+        val planId = intent?.getStringExtra("practicePlanId") ?: return null
+        intent.removeExtra("practicePlanId")
+        return planId.takeIf { it.isNotBlank() }
+    }
+
     companion object {
         private const val PLAYBACK_DISPLAY_CHANNEL = "com.guitarpal/playback_display"
         private const val SHARE_CHANNEL = "com.guitarpal/share"
+        private const val REMINDER_NAVIGATION_CHANNEL = "com.guitarpal/practice_reminder_navigation"
         private const val LOCAL_VIDEO_PLAYER_VIEW_TYPE = "com.guitarpal/local_video_player"
     }
 }

@@ -56,42 +56,8 @@ void main() {
     final database = db.AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
     final gateway = _FakeReminderGateway();
-    final now = DateTime.utc(2026, 10, 26, 8);
-    final today = CalendarDate(2026, 10, 26);
-    await DriftPracticeSourceRepository(database).save(
-      PracticeSource(
-        id: 'source-1',
-        platform: SourcePlatform.local,
-        kind: SourceKind.video,
-        title: '测试曲目',
-        createdAt: now,
-        updatedAt: now,
-      ),
-    );
-    await DriftPracticePlanRepository(database).save(
-      PracticePlan(
-        id: 'plan-1',
-        name: '晚间练习',
-        sourceId: 'source-1',
-        goal: const PracticeGoal.loops(5),
-        startDate: today,
-        endDate: today.addDays(10),
-        repeatWeekdays: const {1, 3, 5},
-        createdAt: now,
-        updatedAt: now,
-      ),
-    );
-
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: [
-          databaseProvider.overrideWithValue(database),
-          practiceReminderGatewayProvider.overrideWithValue(gateway),
-        ],
-        child: const MaterialApp(home: PracticeReminderSettingsScreen()),
-      ),
-    );
-    await tester.pumpAndSettle();
+    await _seedPlan(database);
+    await _pumpSettings(tester, database, gateway);
 
     expect(find.text('0 / 1 个计划已开启'), findsOneWidget);
     final switchFinder = find.byKey(
@@ -107,6 +73,7 @@ void main() {
     final enabledPlan = await DriftPracticePlanRepository(database)
         .getById('plan-1');
     expect(enabledPlan?.reminderTime?.hhmm, '20:00');
+    expect(gateway.lastSynchronizedPlans.single.reminderTime?.hhmm, '20:00');
 
     await tester.tap(switchFinder);
     await tester.pumpAndSettle();
@@ -115,6 +82,51 @@ void main() {
     final disabledPlan = await DriftPracticePlanRepository(database)
         .getById('plan-1');
     expect(disabledPlan?.reminderTime, isNull);
+    expect(gateway.lastSynchronizedPlans.single.reminderTime, isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  testWidgets('refreshes system settings and keeps a denied reminder saved', (
+    tester,
+  ) async {
+    final database = db.AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final gateway = _FakeReminderGateway()
+      ..permission = ReminderPermissionStatus.denied;
+    await _seedPlan(database);
+    await _pumpSettings(tester, database, gateway);
+
+    final switchFinder = find.byKey(
+      const ValueKey('plan_reminder_switch_plan-1'),
+    );
+    await tester.ensureVisible(switchFinder);
+    await tester.tap(switchFinder);
+    await tester.pumpAndSettle();
+
+    expect(gateway.permissionRequests, 1);
+    expect(gateway.lastSynchronizedPlans.single.reminderTime?.hhmm, '20:00');
+    expect(find.textContaining('下次预定提醒'), findsOneWidget);
+    final notificationSettings = find.text('打开通知设置');
+    await tester.ensureVisible(notificationSettings);
+    await tester.tap(notificationSettings);
+    expect(gateway.notificationSettingsOpened, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    gateway
+      ..permission = ReminderPermissionStatus.granted
+      ..exactAlarmsAllowed = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(notificationSettings, findsNothing);
+    expect(gateway.lastSynchronizedPlans.single.reminderTime?.hhmm, '20:00');
+    final exactAlarmSettings = find.text('允许准点提醒');
+    await tester.ensureVisible(exactAlarmSettings);
+    await tester.tap(exactAlarmSettings);
+    expect(gateway.exactAlarmSettingsOpened, 1);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 1));
@@ -122,18 +134,87 @@ void main() {
   });
 }
 
-final class _FakeReminderGateway implements PracticeReminderGateway {
+Future<void> _seedPlan(db.AppDatabase database) async {
+  final now = DateTime.now();
+  final tomorrow = CalendarDate.fromDateTime(now).addDays(1);
+  await DriftPracticeSourceRepository(database).save(
+    PracticeSource(
+      id: 'source-1',
+      platform: SourcePlatform.local,
+      kind: SourceKind.video,
+      title: '测试曲目',
+      createdAt: now,
+      updatedAt: now,
+    ),
+  );
+  await DriftPracticePlanRepository(database).save(
+    PracticePlan(
+      id: 'plan-1',
+      name: '晚间练习',
+      sourceId: 'source-1',
+      goal: const PracticeGoal.loops(5),
+      startDate: tomorrow,
+      endDate: tomorrow.addDays(10),
+      repeatWeekdays: {tomorrow.weekday},
+      createdAt: now,
+      updatedAt: now,
+    ),
+  );
+}
+
+Future<void> _pumpSettings(
+  WidgetTester tester,
+  db.AppDatabase database,
+  PracticeReminderGateway gateway,
+) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        practiceReminderGatewayProvider.overrideWithValue(gateway),
+      ],
+      child: const PracticeReminderCoordinator(
+        child: MaterialApp(home: PracticeReminderSettingsScreen()),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+final class _FakeReminderGateway extends MethodChannelPracticeReminderGateway {
+  ReminderPermissionStatus permission = ReminderPermissionStatus.granted;
+  bool exactAlarmsAllowed = true;
   int permissionRequests = 0;
+  int notificationSettingsOpened = 0;
+  int exactAlarmSettingsOpened = 0;
+  List<PracticePlan> lastSynchronizedPlans = [];
 
   @override
   Future<ReminderPermissionStatus> requestPermission() async {
     permissionRequests += 1;
-    return ReminderPermissionStatus.granted;
+    return permission;
   }
 
   @override
-  Future<void> cancelAll() async {}
+  Future<ReminderPermissionStatus> getPermissionStatus() async => permission;
 
   @override
-  Future<void> synchronize(Iterable<PracticePlan> plans) async {}
+  Future<bool> canScheduleExactAlarms() async => exactAlarmsAllowed;
+
+  @override
+  Future<bool> openNotificationSettings() async {
+    notificationSettingsOpened += 1;
+    return true;
+  }
+
+  @override
+  Future<bool> openExactAlarmSettings() async {
+    exactAlarmSettingsOpened += 1;
+    return true;
+  }
+
+  @override
+  Future<void> synchronize(Iterable<PracticePlan> plans) async {
+    lastSynchronizedPlans = plans.toList();
+  }
 }

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:guitar_pal/core/database/app_database.dart' as db;
 import 'package:guitar_pal/core/database/database_providers.dart';
 import 'package:guitar_pal/core/platform/practice_reminder_gateway.dart';
@@ -184,7 +187,7 @@ void main() {
     await _disposeEditor(tester);
   });
 
-  testWidgets('saves the plan without a reminder when permission is denied', (
+  testWidgets('keeps the configured reminder when permission is denied', (
     tester,
   ) async {
     await _seedSourceAndSegment(database);
@@ -211,7 +214,8 @@ void main() {
     expect(gateway.requestPermissionCalls, 1);
     final rows = await database.select(database.practicePlans).get();
     expect(rows, hasLength(1));
-    expect(rows.single.reminderMinutesSinceMidnight, isNull);
+    expect(rows.single.reminderMinutesSinceMidnight, 20 * 60);
+    expect(find.text('计划和提醒时间已保存，请检查系统通知权限'), findsOneWidget);
 
     await _disposeEditor(tester);
   });
@@ -235,16 +239,18 @@ Future<void> _pumpEditor(
     initialSourceId: initialSourceId,
     initialSegmentId: initialSegmentId,
   );
-  final home = withBackRoute
-      ? Navigator(
-          onGenerateInitialRoutes: (_, _) => [
-            MaterialPageRoute<void>(
-              builder: (_) => const Scaffold(body: SizedBox.shrink()),
+  final router = withBackRoute
+      ? GoRouter(
+          routes: [
+            GoRoute(
+              path: '/',
+              builder: (_, _) => const Scaffold(body: SizedBox.shrink()),
             ),
-            MaterialPageRoute<void>(builder: (_) => editor),
+            GoRoute(path: '/editor', builder: (_, _) => editor),
           ],
         )
-      : editor;
+      : null;
+  if (router != null) addTearDown(router.dispose);
   await tester.pumpWidget(
     ProviderScope(
       overrides: [
@@ -252,9 +258,12 @@ Future<void> _pumpEditor(
         if (reminderGateway != null)
           practiceReminderGatewayProvider.overrideWithValue(reminderGateway),
       ],
-      child: MaterialApp(home: home),
+      child: router == null
+          ? MaterialApp(home: editor)
+          : MaterialApp.router(routerConfig: router),
     ),
   );
+  if (router != null) unawaited(router.push<void>('/editor'));
   await tester.pumpAndSettle();
 }
 
@@ -289,21 +298,16 @@ Future<void> _seedSourceAndSegment(db.AppDatabase database) async {
   );
 }
 
-class _FakePracticeReminderGateway implements PracticeReminderGateway {
+class _FakePracticeReminderGateway
+    extends MethodChannelPracticeReminderGateway {
   _FakePracticeReminderGateway(this.permissionStatus);
 
   final ReminderPermissionStatus permissionStatus;
   int requestPermissionCalls = 0;
 
   @override
-  Future<void> cancelAll() async {}
-
-  @override
   Future<ReminderPermissionStatus> requestPermission() async {
     requestPermissionCalls += 1;
     return permissionStatus;
   }
-
-  @override
-  Future<void> synchronize(Iterable<PracticePlan> plans) async {}
 }

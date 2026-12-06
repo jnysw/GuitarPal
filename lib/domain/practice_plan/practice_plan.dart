@@ -106,6 +106,30 @@ class PracticePlan {
         repeatWeekdays.contains(date.weekday);
   }
 
+  DateTime? nextReminderAfter(DateTime now) {
+    final time = reminderTime;
+    if (time == null) return null;
+
+    final today = CalendarDate.fromDateTime(now);
+    final firstDay = today < startDate ? startDate : today;
+    for (var offset = 0; offset <= DateTime.daysPerWeek; offset++) {
+      final day = CalendarDate.fromDateTime(
+        DateTime(firstDay.year, firstDay.month, firstDay.day + offset),
+      );
+      if (day > endDate) return null;
+      if (!repeatWeekdays.contains(day.weekday)) continue;
+      final candidate = DateTime(
+        day.year,
+        day.month,
+        day.day,
+        time.hour,
+        time.minute,
+      );
+      if (candidate.isAfter(now)) return candidate;
+    }
+    return null;
+  }
+
   PracticePlan copyWith({
     String? name,
     String? sourceId,

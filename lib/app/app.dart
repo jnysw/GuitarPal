@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/inbox/share_intent_coordinator.dart';
+import '../features/plans/practice_reminder_navigation.dart';
 import '../features/plans/practice_reminder_providers.dart';
 import '../features/profile/app_settings_providers.dart';
 import '../features/profile/domain/app_settings.dart';
@@ -28,7 +29,11 @@ class GuitarPalApp extends ConsumerWidget {
       },
       routerConfig: appRouter,
       builder: (context, child) => PracticeReminderCoordinator(
-        child: ShareIntentCoordinator(child: child ?? const SizedBox.shrink()),
+        child: PracticeReminderNavigation(
+          child: ShareIntentCoordinator(
+            child: child ?? const SizedBox.shrink(),
+          ),
+        ),
       ),
     );
   }

@@ -92,6 +92,34 @@ void main() {
       expect(cleared.createdAt, original.createdAt);
     });
 
+    test('finds the next future reminder within the plan dates', () {
+      final plan = _plan(
+        startDate: CalendarDate(2026, 10, 12),
+        endDate: CalendarDate(2026, 10, 19),
+        reminderTime: ReminderTime(hour: 20, minute: 0),
+      );
+
+      expect(
+        plan.nextReminderAfter(DateTime(2026, 10, 11)),
+        DateTime(2026, 10, 12, 20),
+      );
+      expect(
+        plan.nextReminderAfter(DateTime(2026, 10, 12, 19, 59)),
+        DateTime(2026, 10, 12, 20),
+      );
+      expect(
+        plan.nextReminderAfter(DateTime(2026, 10, 12, 20)),
+        DateTime(2026, 10, 19, 20),
+      );
+      expect(plan.nextReminderAfter(DateTime(2026, 10, 19, 20)), isNull);
+      expect(
+        plan
+            .copyWith(reminderTime: null)
+            .nextReminderAfter(DateTime(2026, 10, 11)),
+        isNull,
+      );
+    });
+
     test('rejects invalid dates, weekdays, and goal values', () {
       expect(
         () => _plan(

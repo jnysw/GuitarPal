@@ -459,7 +459,7 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
                 const SizedBox(height: 14),
                 _SectionCard(
                   title: '练习提醒',
-                  description: '提醒日期沿用上方所选练习日；系统可能因省电策略略有延迟。',
+                  description: '提醒按上方的练习日和计划有效期发送。',
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -675,20 +675,7 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
       ),
     };
 
-    var reminderTime = _reminderEnabled ? _reminderTime : null;
-    var reminderPermissionUnavailable = false;
-    if (reminderTime != null) {
-      final status = await ref
-          .read(practiceReminderGatewayProvider)
-          .requestPermission();
-      if (!mounted) return;
-      if (status != ReminderPermissionStatus.granted) {
-        reminderTime = null;
-        reminderPermissionUnavailable = true;
-        setState(() => _reminderEnabled = false);
-      }
-    }
-
+    final reminderTime = _reminderEnabled ? _reminderTime : null;
     setState(() => _isSaving = true);
     try {
       final service = ref.read(practicePlanServiceProvider);
@@ -715,11 +702,37 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
               repeatWeekdays: Set<int>.of(_repeatWeekdays),
               reminderTime: reminderTime,
             );
+      if (!mounted) return;
       ref.invalidate(practicePlanByIdProvider(saved.id));
       ref.invalidate(practicePlansProvider);
-      if (!mounted) return;
-      if (reminderPermissionUnavailable) {
-        _showMessage('计划已保存，但通知权限未开启，练习提醒已关闭');
+      if (reminderTime != null) {
+        final status = await ref
+            .read(practiceReminderGatewayProvider)
+            .requestPermission();
+        if (!mounted) return;
+        final message = switch (status) {
+          ReminderPermissionStatus.granted =>
+            saved.nextReminderAfter(DateTime.now()) == null
+                ? '计划已保存，计划有效期内已无可提醒的时间'
+                : null,
+          ReminderPermissionStatus.denied ||
+          ReminderPermissionStatus.unavailable => '计划和提醒时间已保存，请检查系统通知权限',
+          ReminderPermissionStatus.unsupported => '计划已保存，当前设备暂不支持练习提醒',
+        };
+        if (message != null) {
+          final router = GoRouter.maybeOf(context);
+          _showMessage(
+            message,
+            action: router == null
+                ? null
+                : SnackBarAction(
+                    label: '提醒设置',
+                    onPressed: () => router.push(
+                      '/plans/${Uri.encodeComponent(saved.id)}/reminder',
+                    ),
+                  ),
+          );
+        }
       }
       if (context.canPop()) {
         context.pop();
@@ -747,10 +760,10 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
     return null;
   }
 
-  void _showMessage(String message) {
+  void _showMessage(String message, {SnackBarAction? action}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(SnackBar(content: Text(message), action: action));
   }
 }
 
