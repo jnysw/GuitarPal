@@ -1,6 +1,6 @@
 package com.guitarpal.guitar_pal
 
-import android.Manifest
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -8,11 +8,12 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
 import org.json.JSONObject
 import java.util.Calendar
+import java.util.TimeZone
 
 data class PracticeReminderSpec(
     val planId: String,
@@ -23,6 +24,10 @@ data class PracticeReminderSpec(
     val weekdayMask: Int,
     val minuteOfDay: Int,
 ) {
+    fun hasSameSchedule(other: PracticeReminderSpec?): Boolean =
+        other != null && startDay == other.startDay && endDay == other.endDay &&
+            weekdayMask == other.weekdayMask && minuteOfDay == other.minuteOfDay
+
     fun toJson(): String = JSONObject()
         .put("planId", planId)
         .put("title", title)
@@ -89,6 +94,8 @@ data class PracticeReminderSpec(
 object PracticeReminderScheduler {
     private const val preferencesName = "practice_reminders"
     private const val preferencePrefix = "plan:"
+    private const val triggerPrefix = "trigger:"
+    private const val exactAlarmKey = "exact_alarms_allowed"
     private const val notificationChannelId = "practice_plan_reminders"
     private const val alarmAction = "com.guitarpal.guitar_pal.PRACTICE_REMINDER"
 
@@ -113,14 +120,19 @@ object PracticeReminderScheduler {
         val editor = preferences(context).edit()
 
         for ((planId, oldSpec) in previous) {
-            cancel(context, oldSpec)
-            if (!specs.containsKey(planId)) editor.remove(preferenceKey(planId))
+            if (planId !in specs) {
+                cancel(context, oldSpec)
+                editor.remove(preferenceKey(planId)).remove(triggerKey(planId))
+            }
         }
         for (spec in specs.values) {
             editor.putString(preferenceKey(spec.planId), spec.toJson())
+            if (!spec.hasSameSchedule(previous[spec.planId])) {
+                editor.remove(triggerKey(spec.planId))
+            }
         }
         editor.apply()
-        specs.values.forEach { scheduleNext(context, it) }
+        scheduleAll(context, specs.values, keepPendingTimes = true)
     }
 
     fun cancelAll(context: Context) {
@@ -128,40 +140,114 @@ object PracticeReminderScheduler {
         preferences(context).edit().clear().apply()
     }
 
-    fun rescheduleAll(context: Context) {
+    fun rescheduleAll(context: Context, keepPendingTimes: Boolean = false) {
         initialize(context)
-        loadAll(context).values.forEach { spec ->
-            cancel(context, spec)
-            scheduleNext(context, spec)
-        }
+        scheduleAll(context, loadAll(context).values, keepPendingTimes)
     }
 
-    fun deliver(context: Context, planId: String?) {
+    private fun scheduleAll(
+        context: Context,
+        specs: Collection<PracticeReminderSpec>,
+        keepPendingTimes: Boolean,
+    ) {
+        val preferences = preferences(context)
+        val exact = canScheduleExactAlarms(context)
+        val exactRevoked = !exact && preferences.getBoolean(exactAlarmKey, false)
+        val now = System.currentTimeMillis()
+        for (spec in specs) {
+            val pendingAt = if (keepPendingTimes) pendingTriggerAt(context, spec.planId) else null
+            // A due inexact alarm may still be waiting for Android. Keep an existing
+            // one in place, but always recreate a missing alarm at a future time.
+            if (shouldKeepDueAlarm(pendingAt, now, exactRevoked) &&
+                findAlarm(context, spec) != null
+            ) {
+                continue
+            }
+            val triggerAt = pendingAt?.takeIf { it > now } ?: nextTriggerMillis(spec, now)
+            schedule(context, spec, triggerAt, exact)
+        }
+        preferences.edit().putBoolean(exactAlarmKey, exact).apply()
+    }
+
+    fun deliver(context: Context, planId: String?, triggerAt: Long) {
         if (planId.isNullOrBlank()) return
         val spec = load(context, planId) ?: return
+        val now = System.currentTimeMillis()
+        if (triggerAt != pendingTriggerAt(context, planId) || triggerAt > now) return
+
+        schedule(context, spec, nextTriggerMillis(spec, now), canScheduleExactAlarms(context))
         showNotification(context, spec)
-        scheduleNext(context, spec, System.currentTimeMillis() + 60_000L)
     }
 
-    private fun scheduleNext(
+    fun canScheduleExactAlarms(context: Context): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager(context).canScheduleExactAlarms()
+
+    fun canPostNotifications(context: Context): Boolean =
+        context.getSystemService(NotificationManager::class.java).areNotificationsEnabled() &&
+            !isReminderChannelBlocked(context)
+
+    fun notificationSettingsIntent(context: Context): Intent {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (context.getSystemService(NotificationManager::class.java).areNotificationsEnabled() &&
+                isReminderChannelBlocked(context)
+            ) {
+                return Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, notificationChannelId)
+            }
+            return Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        }
+        return Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", context.packageName, null),
+        )
+    }
+
+    private fun isReminderChannelBlocked(context: Context): Boolean =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            context.getSystemService(NotificationManager::class.java)
+                .getNotificationChannel(notificationChannelId)?.importance ==
+            NotificationManager.IMPORTANCE_NONE
+
+    private fun schedule(
         context: Context,
         spec: PracticeReminderSpec,
-        afterMillis: Long = System.currentTimeMillis(),
+        triggerAt: Long?,
+        exact: Boolean,
     ) {
-        val triggerAt = nextTriggerMillis(spec, afterMillis) ?: return
-        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        manager.setAndAllowWhileIdle(
-            AlarmManager.RTC_WAKEUP,
-            triggerAt,
-            alarmPendingIntent(context, spec),
+        val preferences = preferences(context)
+        if (triggerAt == null) {
+            cancel(context, spec)
+            preferences.edit().remove(triggerKey(spec.planId)).apply()
+            return
+        }
+        val manager = alarmManager(context)
+        val alarm = PendingIntent.getBroadcast(
+            context,
+            0,
+            alarmIntent(context, spec).putExtra("triggerAt", triggerAt),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        if (exact) {
+            try {
+                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, alarm)
+                preferences.edit().putLong(triggerKey(spec.planId), triggerAt).apply()
+                return
+            } catch (_: SecurityException) {
+                // Permission may have been revoked since it was checked.
+            }
+        }
+        manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, alarm)
+        preferences.edit().putLong(triggerKey(spec.planId), triggerAt).apply()
     }
 
     internal fun nextTriggerMillis(
         spec: PracticeReminderSpec,
         afterMillis: Long,
+        timeZone: TimeZone = TimeZone.getDefault(),
     ): Long? {
-        val cursor = Calendar.getInstance().apply {
+        val cursor = Calendar.getInstance(timeZone).apply {
             timeInMillis = afterMillis
             set(Calendar.HOUR_OF_DAY, 0)
             set(Calendar.MINUTE, 0)
@@ -187,15 +273,16 @@ object PracticeReminderScheduler {
         return null
     }
 
+    internal fun shouldKeepDueAlarm(
+        pendingAt: Long?,
+        now: Long,
+        exactRevoked: Boolean,
+    ): Boolean = pendingAt != null && pendingAt <= now && !exactRevoked
+
+    @SuppressLint("MissingPermission") // canPostNotifications checks the app and channel.
     private fun showNotification(context: Context, spec: PracticeReminderSpec) {
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        ) {
-            return
-        }
         initialize(context)
+        if (!canPostNotifications(context)) return
         val launchIntent = context.packageManager
             .getLaunchIntentForPackage(context.packageName)
             ?.apply {
@@ -228,27 +315,32 @@ object PracticeReminderScheduler {
         manager.notify(spec.planId.hashCode(), notification)
     }
 
-    private fun alarmPendingIntent(
-        context: Context,
-        spec: PracticeReminderSpec,
-    ): PendingIntent {
-        val intent = Intent(context, PracticeReminderReceiver::class.java).apply {
+    private fun alarmIntent(context: Context, spec: PracticeReminderSpec): Intent =
+        Intent(context, PracticeReminderReceiver::class.java).apply {
             action = alarmAction
             data = Uri.parse("guitarpal://practice-reminder/${Uri.encode(spec.planId)}")
             putExtra("planId", spec.planId)
         }
-        return PendingIntent.getBroadcast(
+
+    private fun findAlarm(context: Context, spec: PracticeReminderSpec): PendingIntent? =
+        PendingIntent.getBroadcast(
             context,
             0,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            alarmIntent(context, spec),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
         )
-    }
 
     private fun cancel(context: Context, spec: PracticeReminderSpec) {
-        val manager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        manager.cancel(alarmPendingIntent(context, spec))
+        val alarm = findAlarm(context, spec) ?: return
+        alarmManager(context).cancel(alarm)
+        alarm.cancel()
     }
+
+    private fun alarmManager(context: Context): AlarmManager =
+        context.getSystemService(AlarmManager::class.java)
+
+    private fun pendingTriggerAt(context: Context, planId: String): Long? =
+        preferences(context).getLong(triggerKey(planId), 0).takeIf { it > 0 }
 
     private fun loadAll(context: Context): Map<String, PracticeReminderSpec> {
         return preferences(context).all.mapNotNull { (key, raw) ->
@@ -269,4 +361,6 @@ object PracticeReminderScheduler {
     )
 
     private fun preferenceKey(planId: String) = "$preferencePrefix$planId"
+
+    private fun triggerKey(planId: String) = "$triggerPrefix$planId"
 }

@@ -45,6 +45,49 @@ void main() {
     expect(notifications, 1);
   });
 
+  test('end-of-media loops resume playback intent but an explicit pause is respected', () async {
+    await controller.activateLoopRange(
+      LoopRange(
+        start: const Duration(seconds: 2),
+        end: const Duration(seconds: 4),
+      ),
+    );
+    await controller.play();
+    bridge.emit({
+      'ready': true,
+      'playing': true,
+      'positionMilliseconds': 3000,
+      'durationMilliseconds': 10000,
+    });
+    bridge.emit({
+      'ready': true,
+      'playing': false,
+      'ended': true,
+      'positionMilliseconds': 4000,
+      'durationMilliseconds': 10000,
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 275));
+    expect(bridge.playCalls, 2);
+    expect(controller.loopController.totalCompletedLoops, 1);
+    await controller.pause();
+    bridge.emit({
+      'ready': true,
+      'playing': false,
+      'positionMilliseconds': 2000,
+      'durationMilliseconds': 10000,
+    });
+    bridge.emit({
+      'ready': true,
+      'playing': false,
+      'ended': true,
+      'positionMilliseconds': 4000,
+      'durationMilliseconds': 10000,
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 275));
+    expect(bridge.playCalls, 2);
+    expect(controller.loopController.totalCompletedLoops, 1);
+  });
+
   test('ignores invalid numeric fields and clamps reported speed', () {
     bridge.emit({
       'ready': true,
@@ -180,6 +223,12 @@ void main() {
     bridge.emit({
       'ready': true,
       'playing': true,
+      'positionMilliseconds': 3000,
+      'durationMilliseconds': 10000,
+    });
+    bridge.emit({
+      'ready': true,
+      'playing': true,
       'positionMilliseconds': 4000,
       'durationMilliseconds': 10000,
       'speed': 1,
@@ -190,6 +239,39 @@ void main() {
     expect(bridge.playCalls, 1);
     expect(controller.loopController.completedLoops, 1);
   });
+
+  test(
+    'paused seeking past B preserves the position and adds no loop',
+    () async {
+      await controller.activateLoopRange(
+        LoopRange(
+          start: const Duration(seconds: 2),
+          end: const Duration(seconds: 4),
+        ),
+      );
+      await controller.seek(const Duration(seconds: 5));
+      bridge.emit({
+        'ready': true,
+        'playing': false,
+        'positionMilliseconds': 5000,
+        'durationMilliseconds': 10000,
+      });
+
+      expect(controller.position, const Duration(seconds: 5));
+      expect(bridge.seekPositions.last, const Duration(seconds: 5));
+      expect(controller.loopController.totalCompletedLoops, 0);
+
+      await controller.play();
+      bridge.emit({
+        'ready': true,
+        'playing': true,
+        'positionMilliseconds': 5000,
+        'durationMilliseconds': 10000,
+      });
+      expect(bridge.seekPositions.last, const Duration(seconds: 2));
+      expect(controller.loopController.totalCompletedLoops, 0);
+    },
+  );
 
   test('turns bridge failures into a visible player error', () async {
     bridge.playError = StateError('platform view unavailable');
@@ -240,6 +322,29 @@ void main() {
     await Future<void>.delayed(const Duration(milliseconds: 275));
 
     expect(bridge.playCalls, 0);
+  });
+
+  test('respects a pause while the A-B seek is in flight', () async {
+    await controller.activateLoopRange(
+      LoopRange(
+        start: const Duration(seconds: 2),
+        end: const Duration(seconds: 4),
+      ),
+    );
+    await controller.play();
+    bridge.emit({
+      'ready': true,
+      'playing': true,
+      'positionMilliseconds': 4000,
+      'durationMilliseconds': 10000,
+    });
+
+    await controller.pause();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(bridge.seekPositions.last, const Duration(seconds: 2));
+    expect(bridge.playCalls, 1);
+    expect(bridge.pauseCalls, 1);
   });
 }
 

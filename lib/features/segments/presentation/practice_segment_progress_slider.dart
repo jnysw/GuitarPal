@@ -6,9 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 
 import '../../../domain/practice_segment/practice_segment.dart';
+import '../../../media/playback/loop_controller.dart';
 import 'practice_segment_timecode.dart';
 
-/// A playback slider with saved practice ranges painted over its track.
+/// A playback slider that shows saved practice ranges and the current A-B selection.
 ///
 /// Slider callback values are expressed in milliseconds, matching [Slider]'s
 /// `double` API and the player controllers that consume them.
@@ -24,6 +25,7 @@ class PracticeSegmentProgressSlider extends StatefulWidget {
     this.onSegmentTap,
     this.sliderKey,
     this.semanticLabel = '播放进度',
+    this.activeLoop,
     super.key,
   });
 
@@ -39,6 +41,7 @@ class PracticeSegmentProgressSlider extends StatefulWidget {
   final ValueChanged<PracticeSegment>? onSegmentTap;
   final Key? sliderKey;
   final String semanticLabel;
+  final LoopController? activeLoop;
 
   static const _sliderPadding = EdgeInsets.symmetric(horizontal: 24);
 
@@ -193,6 +196,10 @@ class _PracticeSegmentProgressSliderState
     final onSegmentTap = widget.enabled && hasValidDuration
         ? widget.onSegmentTap
         : null;
+    final loop = widget.activeLoop;
+    double? loopFraction(Duration? point) => hasValidDuration && point != null
+        ? (point.inMilliseconds / maximum).clamp(0.0, 1.0)
+        : null;
 
     final painter = _SegmentProgressPainter(
       ranges: ranges,
@@ -208,6 +215,11 @@ class _PracticeSegmentProgressSliderState
       markerColor: interactive
           ? colors.tertiary
           : colors.onSurface.withValues(alpha: 0.28),
+      loopStart: loopFraction(loop?.start),
+      loopEnd: loopFraction(loop?.end),
+      loopColor: colors.secondary.withValues(
+        alpha: loop?.enabled == true ? 1 : .55,
+      ),
       onSegmentTap: onSegmentTap,
     );
 
@@ -350,6 +362,9 @@ final class _SegmentProgressPainter extends CustomPainter {
     required this.activeTrackColor,
     required this.inactiveTrackColor,
     required this.markerColor,
+    required this.loopStart,
+    required this.loopEnd,
+    required this.loopColor,
     required this.onSegmentTap,
   });
 
@@ -360,6 +375,9 @@ final class _SegmentProgressPainter extends CustomPainter {
   final Color activeTrackColor;
   final Color inactiveTrackColor;
   final Color markerColor;
+  final double? loopStart;
+  final double? loopEnd;
+  final Color loopColor;
   final ValueChanged<PracticeSegment>? onSegmentTap;
 
   @override
@@ -419,12 +437,40 @@ final class _SegmentProgressPainter extends CustomPainter {
         Paint()..color = markerColor,
       );
     }
+    if (loopStart case final start?) {
+      final startX = _positionX(start, size);
+      final marker = Paint()
+        ..color = loopColor
+        ..strokeWidth = 2.5
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(
+        Offset(startX, centerY - 7),
+        Offset(startX, centerY + 7),
+        marker,
+      );
+      if (loopEnd case final end?) {
+        final endX = _positionX(end, size);
+        canvas.drawLine(
+          Offset(startX, centerY + 7),
+          Offset(endX, centerY + 7),
+          marker,
+        );
+        canvas.drawLine(
+          Offset(endX, centerY - 7),
+          Offset(endX, centerY + 7),
+          marker,
+        );
+      }
+    }
   }
 
-  double _startX(_SegmentRange range, Size size) {
+  double _startX(_SegmentRange range, Size size) =>
+      _positionX(range.startFraction, size);
+
+  double _positionX(double fraction, Size size) {
     return switch (textDirection) {
-      TextDirection.ltr => size.width * range.startFraction,
-      TextDirection.rtl => size.width * (1 - range.startFraction),
+      TextDirection.ltr => size.width * fraction,
+      TextDirection.rtl => size.width * (1 - fraction),
     };
   }
 
@@ -488,7 +534,10 @@ final class _SegmentProgressPainter extends CustomPainter {
         oldDelegate.trackHeight != trackHeight ||
         oldDelegate.activeTrackColor != activeTrackColor ||
         oldDelegate.inactiveTrackColor != inactiveTrackColor ||
-        oldDelegate.markerColor != markerColor;
+        oldDelegate.markerColor != markerColor ||
+        oldDelegate.loopStart != loopStart ||
+        oldDelegate.loopEnd != loopEnd ||
+        oldDelegate.loopColor != loopColor;
   }
 
   @override

@@ -1,0 +1,289 @@
+import 'package:drift/native.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:guitar_pal/core/database/app_database.dart' as db;
+import 'package:guitar_pal/core/database/database_providers.dart';
+import 'package:guitar_pal/core/platform/practice_reminder_gateway.dart';
+import 'package:guitar_pal/domain/practice_plan/calendar_date.dart';
+import 'package:guitar_pal/domain/practice_plan/practice_plan.dart';
+import 'package:guitar_pal/domain/practice_plan/reminder_time.dart';
+import 'package:guitar_pal/domain/practice_source/practice_source.dart';
+import 'package:guitar_pal/features/library/data/drift_practice_source_repository.dart';
+import 'package:guitar_pal/features/plans/data/drift_practice_plan_repository.dart';
+import 'package:guitar_pal/features/plans/practice_reminder_providers.dart';
+import 'package:guitar_pal/features/plans/practice_reminder_settings_screen.dart';
+
+void main() {
+  testWidgets('empty reminder center offers to create a plan', (tester) async {
+    final database = db.AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, _) => const PracticeReminderSettingsScreen(),
+        ),
+        GoRoute(
+          path: '/plans/new',
+          builder: (_, _) => const Scaffold(body: Text('计划编辑器哨兵')),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [databaseProvider.overrideWithValue(database)],
+        child: MaterialApp.router(routerConfig: router),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('还没有可设置提醒的练习计划。'), findsOneWidget);
+    await tester.tap(find.text('新建计划'));
+    await tester.pumpAndSettle();
+    expect(find.text('计划编辑器哨兵'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  testWidgets('enables and disables a reminder outside the plan editor', (
+    tester,
+  ) async {
+    final database = db.AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final gateway = _FakeReminderGateway();
+    await _seedPlan(database);
+    await _pumpSettings(tester, database, gateway);
+
+    expect(find.text('0 / 1 个计划已开启'), findsOneWidget);
+    final switchFinder = find.byKey(
+      const ValueKey('plan_reminder_switch_plan-1'),
+    );
+    expect(tester.widget<SwitchListTile>(switchFinder).value, isFalse);
+
+    await tester.tap(switchFinder);
+    await tester.pumpAndSettle();
+
+    expect(gateway.permissionRequests, 1);
+    expect(find.text('1 / 1 个计划已开启'), findsOneWidget);
+    final enabledPlan = await DriftPracticePlanRepository(database)
+        .getById('plan-1');
+    expect(enabledPlan?.reminderTime?.hhmm, '20:00');
+    expect(gateway.lastSynchronizedPlans.single.reminderTime?.hhmm, '20:00');
+
+    await tester.tap(switchFinder);
+    await tester.pumpAndSettle();
+
+    expect(find.text('0 / 1 个计划已开启'), findsOneWidget);
+    final disabledPlan = await DriftPracticePlanRepository(database)
+        .getById('plan-1');
+    expect(disabledPlan?.reminderTime, isNull);
+    expect(gateway.lastSynchronizedPlans.single.reminderTime, isNull);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  testWidgets('refreshes system settings and keeps a denied reminder saved', (
+    tester,
+  ) async {
+    final database = db.AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final gateway = _FakeReminderGateway()
+      ..permission = ReminderPermissionStatus.denied;
+    await _seedPlan(database);
+    await _pumpSettings(tester, database, gateway);
+
+    final switchFinder = find.byKey(
+      const ValueKey('plan_reminder_switch_plan-1'),
+    );
+    await tester.ensureVisible(switchFinder);
+    await tester.tap(switchFinder);
+    await tester.pumpAndSettle();
+
+    expect(gateway.permissionRequests, 1);
+    expect(gateway.lastSynchronizedPlans.single.reminderTime?.hhmm, '20:00');
+    expect(find.textContaining('下次预定提醒'), findsOneWidget);
+    final notificationSettings = find.text('打开通知设置');
+    await tester.ensureVisible(notificationSettings);
+    await tester.tap(notificationSettings);
+    expect(gateway.notificationSettingsOpened, 1);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    gateway
+      ..permission = ReminderPermissionStatus.granted
+      ..exactAlarmsAllowed = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+
+    expect(notificationSettings, findsNothing);
+    expect(gateway.lastSynchronizedPlans.single.reminderTime?.hhmm, '20:00');
+    final exactAlarmSettings = find.text('允许准点提醒');
+    await tester.ensureVisible(exactAlarmSettings);
+    await tester.tap(exactAlarmSettings);
+    expect(gateway.exactAlarmSettingsOpened, 1);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  testWidgets('reschedules a saved reminder when its weekdays change', (
+    tester,
+  ) async {
+    final database = db.AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final gateway = _FakeReminderGateway()
+      ..permission = ReminderPermissionStatus.denied;
+    final reminder = ReminderTime(hour: 19, minute: 35);
+    await _seedPlan(database, reminderTime: reminder);
+    final repository = DriftPracticePlanRepository(database);
+    final original = (await repository.getById('plan-1'))!;
+    final newDate = original.startDate.addDays(1);
+    await _pumpSettings(tester, database, gateway);
+
+    final edit = find.byKey(const ValueKey('plan_reminder_weekdays_plan-1'));
+    final originalDay = find.byKey(
+      ValueKey('reminder_weekday_${original.startDate.weekday}'),
+    );
+    final newDay = find.byKey(ValueKey('reminder_weekday_${newDate.weekday}'));
+    final save = find.byKey(const Key('save_reminder_weekdays'));
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilterChip>(originalDay).selected, isTrue);
+    await tester.tap(originalDay);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ButtonStyleButton>(save).onPressed, isNull);
+    await tester.tap(newDay);
+    await tester.tap(find.byKey(const Key('cancel_reminder_weekdays')));
+    await tester.pumpAndSettle();
+    expect((await repository.getById('plan-1'))!.repeatWeekdays, {
+      original.startDate.weekday,
+    });
+
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    await tester.tap(originalDay);
+    await tester.tap(newDay);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    final saved = (await repository.getById('plan-1'))!;
+    expect(saved.repeatWeekdays, {newDate.weekday});
+    expect(saved.startDate, original.startDate);
+    expect(saved.endDate, original.endDate);
+    expect(saved.reminderTime, reminder);
+    expect(gateway.permissionRequests, 0);
+    expect(gateway.lastSynchronizedPlans.single.repeatWeekdays, {
+      newDate.weekday,
+    });
+    expect(gateway.lastSynchronizedPlans.single.reminderTime, reminder);
+    expect(
+      find.textContaining(
+        '下次预定提醒 · ${newDate.year}/${newDate.month}/${newDate.day}',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 1));
+  });
+}
+
+Future<void> _seedPlan(
+  db.AppDatabase database, {
+  ReminderTime? reminderTime,
+}) async {
+  final now = DateTime.now();
+  final tomorrow = CalendarDate.fromDateTime(now).addDays(1);
+  await DriftPracticeSourceRepository(database).save(
+    PracticeSource(
+      id: 'source-1',
+      platform: SourcePlatform.local,
+      kind: SourceKind.video,
+      title: '测试曲目',
+      createdAt: now,
+      updatedAt: now,
+    ),
+  );
+  await DriftPracticePlanRepository(database).save(
+    PracticePlan(
+      id: 'plan-1',
+      name: '晚间练习',
+      sourceId: 'source-1',
+      goal: const PracticeGoal.loops(5),
+      startDate: tomorrow,
+      endDate: tomorrow.addDays(10),
+      repeatWeekdays: {tomorrow.weekday},
+      reminderTime: reminderTime,
+      createdAt: now,
+      updatedAt: now,
+    ),
+  );
+}
+
+Future<void> _pumpSettings(
+  WidgetTester tester,
+  db.AppDatabase database,
+  PracticeReminderGateway gateway,
+) async {
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: [
+        databaseProvider.overrideWithValue(database),
+        practiceReminderGatewayProvider.overrideWithValue(gateway),
+      ],
+      child: const PracticeReminderCoordinator(
+        child: MaterialApp(home: PracticeReminderSettingsScreen()),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+final class _FakeReminderGateway extends MethodChannelPracticeReminderGateway {
+  ReminderPermissionStatus permission = ReminderPermissionStatus.granted;
+  bool exactAlarmsAllowed = true;
+  int permissionRequests = 0;
+  int notificationSettingsOpened = 0;
+  int exactAlarmSettingsOpened = 0;
+  List<PracticePlan> lastSynchronizedPlans = [];
+
+  @override
+  Future<ReminderPermissionStatus> requestPermission() async {
+    permissionRequests += 1;
+    return permission;
+  }
+
+  @override
+  Future<ReminderPermissionStatus> getPermissionStatus() async => permission;
+
+  @override
+  Future<bool> canScheduleExactAlarms() async => exactAlarmsAllowed;
+
+  @override
+  Future<bool> openNotificationSettings() async {
+    notificationSettingsOpened += 1;
+    return true;
+  }
+
+  @override
+  Future<bool> openExactAlarmSettings() async {
+    exactAlarmSettingsOpened += 1;
+    return true;
+  }
+
+  @override
+  Future<void> synchronize(Iterable<PracticePlan> plans) async {
+    lastSynchronizedPlans = plans.toList();
+  }
+}

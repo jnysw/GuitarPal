@@ -36,6 +36,38 @@ void main() {
     expect(await repository.getById('take-1'), isNull);
   });
 
+  test(
+    'keeps drafts out of saved history and promotes the same audio once',
+    () async {
+      final draft = _recording(
+        id: 'draft',
+        recordedHour: 9,
+      ).copyWith(planId: 'plan-1');
+      await repository.saveDraft(draft);
+      expect(
+        (await repository.watchLatestDraft('source-1').first)?.id,
+        draft.id,
+      );
+      expect(await repository.watchLatestDraft('another-source').first, isNull);
+      expect(await repository.watchAll().first, isEmpty);
+      expect(await repository.watchBySource('source-1').first, isEmpty);
+      expect(await repository.watchByPlan('plan-1').first, isEmpty);
+      expect(await repository.getById(draft.id), isNull);
+
+      final saved = draft.copyWith(
+        kind: domain.PracticeRecordingKind.planOutcome,
+      );
+      await repository.save(saved);
+      await repository.saveDraft(draft.copyWith(title: '过期草稿'));
+      expect(await repository.deleteDraft(draft), isFalse);
+      expect(await repository.watchLatestDraft('source-1').first, isNull);
+      final restored = (await repository.watchAll().first).single;
+      expect(restored.id, draft.id);
+      expect(restored.kind, domain.PracticeRecordingKind.planOutcome);
+      expect(restored.filePath, draft.filePath);
+    },
+  );
+
   test('keeps a plan outcome snapshot after its plan is deleted', () async {
     final now = DateTime.utc(2026, 10, 14, 10);
     await database

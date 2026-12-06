@@ -17,11 +17,15 @@ import '../../media/adapters/bilibili_player_uri_builder.dart';
 import '../../media/playback/bilibili_web_playback_controller.dart';
 import '../../media/playback/loop_controller.dart';
 import '../library/practice_source_providers.dart';
-import '../plans/application/practice_playback_session_recorder.dart';
+import '../plans/application/practice_player_session_tracker.dart';
 import '../plans/practice_plan_providers.dart';
 import '../recordings/presentation/practice_recording_panel.dart';
+import '../recordings/practice_recording_providers.dart';
+import 'application/practice_resume.dart';
+import 'practice_resume_providers.dart';
 import 'presentation/fullscreen_controls_visibility.dart';
 import 'presentation/fullscreen_local_video_controls.dart';
+import 'presentation/fullscreen_practice_actions.dart';
 import 'presentation/web_custom_fullscreen_host.dart';
 import 'widgets/playback_volume_control.dart';
 import 'widgets/precise_playback_speed_control.dart';
@@ -32,6 +36,8 @@ class BilibiliWebPlayerScreen extends ConsumerStatefulWidget {
     this.initialSegment,
     this.planId,
     this.defaultPlaybackSpeed = 1.0,
+    this.resumeBookmark,
+    this.resumeSegment,
     super.key,
   });
 
@@ -39,6 +45,8 @@ class BilibiliWebPlayerScreen extends ConsumerStatefulWidget {
   final PracticeSegment? initialSegment;
   final String? planId;
   final double defaultPlaybackSpeed;
+  final PracticeResumeBookmark? resumeBookmark;
+  final PracticeSegment? resumeSegment;
 
   @override
   ConsumerState<BilibiliWebPlayerScreen> createState() =>
@@ -50,9 +58,12 @@ class _BilibiliWebPlayerScreenState
     with WidgetsBindingObserver {
   WebViewController? _webController;
   BilibiliWebPlaybackController? _playbackController;
-  late final PracticePlaybackSessionRecorder _sessionRecorder;
+  late final PracticePlayerSessionTracker _sessionRecorder;
+  late final PracticeResumeBinding _resume;
+  final _recordingDraftAnchor = GlobalKey();
   Uri? _playerUri;
   bool _didApplyInitialPlaybackState = false;
+  bool _resumeReady = false;
   bool _didPersistDuration = false;
   Widget? _webCustomFullscreenWidget;
   VoidCallback? _onWebCustomWidgetHidden;
@@ -65,13 +76,17 @@ class _BilibiliWebPlayerScreenState
   @override
   void initState() {
     super.initState();
-    _sessionRecorder = ref
-        .read(practiceSessionServiceProvider)
-        .trackPlayback(
-          sourceId: widget.source.id,
-          planId: widget.planId,
-          segmentId: widget.initialSegment?.id,
-        );
+    _sessionRecorder = PracticePlayerSessionTracker(
+      ref.read(practiceSessionServiceProvider),
+      sourceId: widget.source.id,
+      planId: widget.planId,
+      initialSegment: widget.initialSegment,
+    );
+    _resume = PracticeResumeBinding(
+      ref.read(practiceResumeProvider.notifier),
+      sourceId: widget.source.id,
+      initialSegment: widget.initialSegment,
+    );
     WidgetsBinding.instance.addObserver(this);
     _playerUri = const BilibiliPlayerUriBuilder().build(widget.source);
     final uri = _playerUri;
@@ -120,6 +135,7 @@ class _BilibiliWebPlayerScreenState
       _sessionRecorder.resume();
     } else {
       _sessionRecorder.suspend();
+      unawaited(_resume.checkpoint());
       unawaited(_checkpointSession());
       unawaited(_playbackController?.pause());
     }
@@ -148,6 +164,7 @@ class _BilibiliWebPlayerScreenState
     final notifyWebView = _takeWebCustomWidgetHiddenCallback();
     notifyWebView?.call();
     _trackPlayback();
+    unawaited(_resume.checkpoint());
     _playbackController?.removeListener(_applyInitialPlaybackStateWhenReady);
     _playbackController?.removeListener(_trackPlayback);
     _playbackController?.dispose();
@@ -158,13 +175,35 @@ class _BilibiliWebPlayerScreenState
     super.dispose();
   }
 
-  void _trackPlayback() {
+  void _trackPlayback({bool resumeBaseline = false}) {
     final controller = _playbackController;
     if (controller == null) return;
     _sessionRecorder.observe(
-      isPlaying: controller.isPlaying,
-      completedLoops: controller.loopController.totalCompletedLoops,
+      isPlaying:
+          (widget.resumeBookmark == null || _resumeReady) &&
+          controller.isPlaying,
+      loop: controller.loopController,
     );
+    if (!_resumeReady || !controller.bridgeReady) return;
+    _resume.observe(
+      position: controller.position,
+      duration: controller.duration,
+      speed: controller.speed,
+      isPlaying: controller.isPlaying,
+      loop: controller.loopController,
+      planId: _sessionRecorder.activePlanId,
+      initial: resumeBaseline,
+    );
+  }
+
+  void _selectSegment(PracticeSegment segment) {
+    _sessionRecorder.selectSegment(segment);
+    _resume.selectSegment(segment);
+  }
+
+  void _showRecordingDraft() {
+    final panel = _recordingDraftAnchor.currentContext;
+    if (panel != null) unawaited(Scrollable.ensureVisible(panel));
   }
 
   Future<void> _finishSession() async {
@@ -277,7 +316,8 @@ class _BilibiliWebPlayerScreenState
     if (_didApplyInitialPlaybackState ||
         controller == null ||
         !controller.bridgeReady ||
-        (segment != null && controller.duration <= Duration.zero)) {
+        ((segment != null || widget.resumeBookmark != null) &&
+            controller.duration <= Duration.zero)) {
       return;
     }
 
@@ -302,6 +342,14 @@ class _BilibiliWebPlayerScreenState
     PracticeSegment? segment,
   ) async {
     try {
+      if (widget.resumeBookmark case final bookmark?) {
+        if (widget.resumeSegment case final selected?) _selectSegment(selected);
+        await controller.pause();
+        bookmark.applyLoop(controller.loopController, controller.duration);
+        await controller.seek(bookmark.positionFor(controller.duration));
+        await controller.setSpeed(bookmark.speed);
+        return;
+      }
       if (segment != null) {
         await controller.activateLoopRange(
           LoopRange(start: segment.start, end: segment.end),
@@ -312,6 +360,11 @@ class _BilibiliWebPlayerScreenState
       );
     } on Object {
       if (mounted) _showMessage('无法应用初始练习设置');
+    } finally {
+      if (mounted) {
+        _resumeReady = true;
+        _trackPlayback(resumeBaseline: true);
+      }
     }
   }
 
@@ -361,6 +414,7 @@ class _BilibiliWebPlayerScreenState
     }
 
     try {
+      _selectSegment(created);
       await controller.activateLoopRange(
         LoopRange(start: created.start, end: created.end),
       );
@@ -375,6 +429,7 @@ class _BilibiliWebPlayerScreenState
     final controller = _playbackController;
     if (controller == null) return;
     try {
+      _selectSegment(segment);
       await controller.activateLoopRange(
         LoopRange(start: segment.start, end: segment.end),
       );
@@ -435,6 +490,7 @@ class _BilibiliWebPlayerScreenState
     }
 
     try {
+      _selectSegment(updated);
       await controller.activateLoopRange(
         LoopRange(start: updated.start, end: updated.end),
       );
@@ -504,6 +560,12 @@ class _BilibiliWebPlayerScreenState
     }
 
     final segments = ref.watch(practiceSegmentsProvider(widget.source.id));
+    final hasDraft =
+        ref
+            .watch(practiceRecordingDraftForSourceProvider(widget.source.id))
+            .asData
+            ?.value !=
+        null;
 
     final scaffold = PopScope(
       canPop: !_isAppFullscreen || _webCustomFullscreenWidget != null,
@@ -519,6 +581,11 @@ class _BilibiliWebPlayerScreenState
             : AppBar(
                 title: Text(widget.source.title),
                 actions: [
+                  if (hasDraft)
+                    TextButton(
+                      onPressed: _showRecordingDraft,
+                      child: const Text('录音草稿'),
+                    ),
                   IconButton(
                     key: const Key('bilibili_app_fullscreen'),
                     tooltip: '全屏练习',
@@ -619,6 +686,43 @@ class _BilibiliWebPlayerScreenState
                                               const Duration(seconds: 5),
                                         ),
                                       ),
+                                      practiceActions: FullscreenPracticeActions(
+                                        loop: playbackController.loopController,
+                                        enabled:
+                                            playbackController.bridgeReady &&
+                                            playbackController.duration >
+                                                Duration.zero,
+                                        onSetA: playbackController.setLoopStart,
+                                        onSetB: playbackController.setLoopEnd,
+                                        onChangeLoop:
+                                            playbackController.setLoopEnabled,
+                                        speed: playbackController.speed,
+                                        onOpenSpeed:
+                                            playbackController.bridgeReady
+                                            ? () => showFullscreenPlaybackSpeedSheet(
+                                                context: context,
+                                                player: playbackController,
+                                                buildControl: (sheetContext) =>
+                                                    PrecisePlaybackSpeedControl(
+                                                      value: playbackController
+                                                          .speed,
+                                                      enabled:
+                                                          playbackController
+                                                              .bridgeReady,
+                                                      onChanged: (_) {},
+                                                      onChangeEnd: (value) =>
+                                                          _runWebPlayerAction(
+                                                            sheetContext,
+                                                            () =>
+                                                                playbackController
+                                                                    .setSpeed(
+                                                                      value,
+                                                                    ),
+                                                          ),
+                                                    ),
+                                              )
+                                            : null,
+                                      ),
                                       onSegmentTap: (segment) =>
                                           unawaited(_activateSegment(segment)),
                                       volume: playbackController.volume,
@@ -673,11 +777,9 @@ class _BilibiliWebPlayerScreenState
                           controller: playbackController,
                           segments: segments,
                           recordingPanel: PracticeRecordingPanel(
-                            key: ValueKey(
-                              'bilibili_recording_${widget.source.id}',
-                            ),
+                            key: _recordingDraftAnchor,
                             sourceId: widget.source.id,
-                            planId: widget.planId,
+                            planId: _sessionRecorder.activePlanId,
                             enabled:
                                 playbackController.bridgeReady &&
                                 playbackController.duration > Duration.zero,

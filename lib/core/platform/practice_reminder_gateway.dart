@@ -4,10 +4,18 @@ import 'package:flutter/services.dart';
 
 import '../../domain/practice_plan/practice_plan.dart';
 
-enum ReminderPermissionStatus { granted, denied, unsupported }
+enum ReminderPermissionStatus { granted, denied, unsupported, unavailable }
 
 abstract interface class PracticeReminderGateway {
   Future<ReminderPermissionStatus> requestPermission();
+
+  Future<ReminderPermissionStatus?> getPermissionStatus();
+
+  Future<bool?> canScheduleExactAlarms();
+
+  Future<bool> openNotificationSettings();
+
+  Future<bool> openExactAlarmSettings();
 
   Future<void> synchronize(Iterable<PracticePlan> plans);
 
@@ -23,13 +31,60 @@ class MethodChannelPracticeReminderGateway implements PracticeReminderGateway {
   Future<ReminderPermissionStatus> requestPermission() async {
     if (!Platform.isAndroid) return ReminderPermissionStatus.unsupported;
     try {
-      final granted =
-          await _channel.invokeMethod<bool>('requestPermission') ?? false;
-      return granted
-          ? ReminderPermissionStatus.granted
-          : ReminderPermissionStatus.denied;
+      return _permissionFrom(
+        await _channel.invokeMethod<bool>('requestPermission') ?? false,
+      );
     } on MissingPluginException {
       return ReminderPermissionStatus.unsupported;
+    } on PlatformException {
+      return ReminderPermissionStatus.unavailable;
+    }
+  }
+
+  @override
+  Future<ReminderPermissionStatus?> getPermissionStatus() async {
+    if (!Platform.isAndroid) return ReminderPermissionStatus.unsupported;
+    final granted = await _checkSetting('getPermissionStatus');
+    return granted == null ? null : _permissionFrom(granted);
+  }
+
+  @override
+  Future<bool?> canScheduleExactAlarms() async {
+    if (!Platform.isAndroid) return null;
+    return _checkSetting('canScheduleExactAlarms');
+  }
+
+  @override
+  Future<bool> openNotificationSettings() =>
+      _openSystemSettings('openNotificationSettings');
+
+  @override
+  Future<bool> openExactAlarmSettings() =>
+      _openSystemSettings('openExactAlarmSettings');
+
+  static ReminderPermissionStatus _permissionFrom(bool granted) => granted
+      ? ReminderPermissionStatus.granted
+      : ReminderPermissionStatus.denied;
+
+  Future<bool?> _checkSetting(String method) async {
+    try {
+      return await _channel.invokeMethod<bool>(method);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  Future<bool> _openSystemSettings(String method) async {
+    if (!Platform.isAndroid) return false;
+    try {
+      await _channel.invokeMethod<void>(method);
+      return true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
     }
   }
 

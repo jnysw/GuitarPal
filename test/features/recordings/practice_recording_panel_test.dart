@@ -20,6 +20,9 @@ void main() {
         overrides: [
           practiceAudioRecorderProvider.overrideWithValue(recorder),
           practiceRecordingRepositoryProvider.overrideWithValue(repository),
+          practiceRecordingDraftRepositoryProvider.overrideWithValue(
+            repository,
+          ),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -53,6 +56,7 @@ void main() {
       ),
     );
 
+    await tester.pumpAndSettle();
     expect(find.text('录下这次练习'), findsOneWidget);
     await tester.tap(find.byKey(const Key('practice_recording_start')));
     await tester.pump();
@@ -102,12 +106,14 @@ void main() {
     final recorder = _FakeAudioRecorder(
       permission: MicrophonePermissionStatus.permanentlyDenied,
     );
+    final repository = _MemoryRecordingRepository();
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           practiceAudioRecorderProvider.overrideWithValue(recorder),
-          practiceRecordingRepositoryProvider.overrideWithValue(
-            _MemoryRecordingRepository(),
+          practiceRecordingRepositoryProvider.overrideWithValue(repository),
+          practiceRecordingDraftRepositoryProvider.overrideWithValue(
+            repository,
           ),
         ],
         child: MaterialApp(
@@ -129,6 +135,7 @@ void main() {
       ),
     );
 
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('practice_recording_start')));
     await tester.pump();
     expect(
@@ -148,6 +155,9 @@ void main() {
         overrides: [
           practiceAudioRecorderProvider.overrideWithValue(recorder),
           practiceRecordingRepositoryProvider.overrideWithValue(repository),
+          practiceRecordingDraftRepositoryProvider.overrideWithValue(
+            repository,
+          ),
         ],
         child: MaterialApp(
           home: Scaffold(
@@ -173,6 +183,7 @@ void main() {
       ),
     );
 
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('practice_recording_start')));
     await tester.pump();
     for (var index = 0; index < 3; index += 1) {
@@ -192,6 +203,114 @@ void main() {
     expect(repository.items.single.kind, PracticeRecordingKind.planOutcome);
     expect(repository.items.single.planId, 'plan-1');
   });
+
+  testWidgets('guards leaving a take and reopens only the same source draft', (
+    tester,
+  ) async {
+    final recorder = _FakeAudioRecorder();
+    final repository = _MemoryRecordingRepository();
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          practiceAudioRecorderProvider.overrideWithValue(recorder),
+          practiceRecordingRepositoryProvider.overrideWithValue(repository),
+          practiceRecordingDraftRepositoryProvider.overrideWithValue(
+            repository,
+          ),
+        ],
+        child: MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Column(
+                children: [
+                  for (final sourceId in ['source-1', 'source-2'])
+                    TextButton(
+                      onPressed: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => Scaffold(
+                            appBar: AppBar(),
+                            body: SingleChildScrollView(
+                              child: PracticeRecordingPanel(
+                                sourceId: sourceId,
+                                captureReference: () =>
+                                    const PracticeRecordingReference(
+                                      start: Duration(seconds: 10),
+                                      end: Duration(seconds: 20),
+                                      speed: 0.75,
+                                      segmentId: 'segment-1',
+                                    ),
+                                referencePosition: () =>
+                                    const Duration(seconds: 10),
+                                referenceIsPlaying: () => false,
+                                seekReference: (_) async {},
+                                playReference: () async {},
+                                pauseReference: () async {},
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      child: Text(sourceId),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('source-1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('practice_recording_start')));
+    await tester.pump();
+    for (var index = 0; index < 3; index += 1) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    await tester.tap(find.byKey(const Key('practice_recording_stop')));
+    await tester.pumpAndSettle();
+    expect(repository.drafts.single.referenceSpeed, 0.75);
+    expect(repository.items, isEmpty);
+    await tester.enterText(find.byType(TextFormField).first, '想再听的副歌');
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('要保留这次录音吗？'), findsOneWidget);
+    await tester.tap(find.text('继续回听'));
+    await tester.pumpAndSettle();
+    expect(find.text('对比并保存'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('保留草稿'));
+    await tester.pumpAndSettle();
+    expect(find.text('source-1'), findsOneWidget);
+    expect(repository.drafts.single.title, '想再听的副歌');
+    expect(recorder.deletedPaths, isEmpty);
+
+    await tester.tap(find.text('source-2'));
+    await tester.pumpAndSettle();
+    expect(find.text('继续回听草稿'), findsNothing);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('source-1'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('继续回听草稿'));
+    await tester.pumpAndSettle();
+    expect(find.text('想再听的副歌'), findsOneWidget);
+    expect(recorder.playedPath, isNull);
+    await tester.tap(
+      find.byKey(const Key('practice_recording_preview_play_pause')),
+    );
+    await tester.pump();
+    expect(recorder.playedPath, 'practice_recordings/take.m4a');
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('丢弃'));
+    await tester.pumpAndSettle();
+    expect(repository.drafts, isEmpty);
+    expect(recorder.deletedPaths, ['practice_recordings/take.m4a']);
+  });
 }
 
 class _FakeAudioRecorder implements PracticeAudioRecorder {
@@ -206,6 +325,7 @@ class _FakeAudioRecorder implements PracticeAudioRecorder {
   bool playbackLoaded = false;
   bool playbackPlaying = false;
   Duration playbackPosition = Duration.zero;
+  final List<String> deletedPaths = [];
 
   @override
   Future<void> cancel() async {
@@ -213,7 +333,9 @@ class _FakeAudioRecorder implements PracticeAudioRecorder {
   }
 
   @override
-  Future<void> deleteRecording(String relativePath) async {}
+  Future<void> deleteRecording(String relativePath) async {
+    deletedPaths.add(relativePath);
+  }
 
   @override
   Future<bool> isRecording() async => recording;
@@ -290,8 +412,28 @@ class _FakeAudioRecorder implements PracticeAudioRecorder {
   }
 }
 
-class _MemoryRecordingRepository implements PracticeRecordingRepository {
+class _MemoryRecordingRepository
+    implements PracticeRecordingRepository, PracticeRecordingDraftRepository {
   final List<PracticeRecording> items = [];
+  final List<PracticeRecording> drafts = [];
+
+  @override
+  Stream<PracticeRecording?> watchLatestDraft(String sourceId) => Stream.value(
+    drafts.where((item) => item.sourceId == sourceId).lastOrNull,
+  );
+
+  @override
+  Future<void> saveDraft(PracticeRecording recording) async {
+    await deleteDraft(recording);
+    drafts.add(recording);
+  }
+
+  @override
+  Future<bool> deleteDraft(PracticeRecording recording) async {
+    final oldLength = drafts.length;
+    drafts.removeWhere((item) => item.id == recording.id);
+    return oldLength != drafts.length;
+  }
 
   @override
   Future<void> delete(String id) async {
@@ -305,6 +447,7 @@ class _MemoryRecordingRepository implements PracticeRecordingRepository {
 
   @override
   Future<void> save(PracticeRecording recording) async {
+    await deleteDraft(recording);
     items.removeWhere((item) => item.id == recording.id);
     items.add(recording);
   }
