@@ -123,6 +123,80 @@ class _PracticeReminderSettingsScreenState
     );
   }
 
+  Future<void> _pickReminderWeekdays(PracticePlan plan) async {
+    final selected = Set<int>.of(plan.repeatWeekdays);
+    final weekdays = await showDialog<Set<int>>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('修改重复星期'),
+          scrollable: true,
+          content: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('保存后也会更新计划的每周练习日。'),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  for (var day = DateTime.monday; day <= DateTime.sunday; day++)
+                    FilterChip(
+                      key: ValueKey('reminder_weekday_$day'),
+                      label: Text(_weekdayNames[day - 1]),
+                      selected: selected.contains(day),
+                      onSelected: (enabled) => setDialogState(() {
+                        if (enabled) {
+                          selected.add(day);
+                        } else {
+                          selected.remove(day);
+                        }
+                      }),
+                    ),
+                ],
+              ),
+              if (selected.isEmpty) const Text('请至少选择一天'),
+            ],
+          ),
+          actions: [
+            TextButton(
+              key: const Key('cancel_reminder_weekdays'),
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              key: const Key('save_reminder_weekdays'),
+              onPressed: selected.isEmpty
+                  ? null
+                  : () => Navigator.pop(dialogContext, selected),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || weekdays == null || _busyPlanId != null) return;
+
+    setState(() => _busyPlanId = plan.id);
+    try {
+      final saved = await ref
+          .read(practicePlanServiceProvider)
+          .updateReminderWeekdays(plan, weekdays);
+      if (!mounted) return;
+      ref.invalidate(practicePlanByIdProvider(plan.id));
+      ref.invalidate(_reminderClockProvider);
+      _showMessage(
+        saved.nextReminderAfter(DateTime.now()) == null
+            ? '重复星期已保存，计划有效期内已无可提醒的时间'
+            : '重复星期已保存',
+      );
+    } on Object {
+      if (mounted) _showMessage('重复星期保存失败，请稍后重试');
+    } finally {
+      if (mounted) setState(() => _busyPlanId = null);
+    }
+  }
+
   Future<void> _openNotificationSettings() async {
     final opened = await ref
         .read(practiceReminderGatewayProvider)
@@ -222,6 +296,9 @@ class _PracticeReminderSettingsScreenState
                     onPickTime: _busyPlanId != null
                         ? null
                         : () => _pickReminderTime(plan),
+                    onPickWeekdays: _busyPlanId != null
+                        ? null
+                        : () => _pickReminderWeekdays(plan),
                   ),
                   const SizedBox(height: 10),
                 ],
@@ -323,6 +400,7 @@ class _ReminderPlanCard extends StatelessWidget {
     required this.nextReminder,
     required this.onToggle,
     required this.onPickTime,
+    required this.onPickWeekdays,
   });
 
   final PracticePlan plan;
@@ -330,6 +408,7 @@ class _ReminderPlanCard extends StatelessWidget {
   final DateTime? nextReminder;
   final ValueChanged<bool>? onToggle;
   final VoidCallback? onPickTime;
+  final VoidCallback? onPickWeekdays;
 
   @override
   Widget build(BuildContext context) {
@@ -390,15 +469,29 @@ class _ReminderPlanCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-            Align(
-              alignment: Alignment.centerRight,
-              child: OutlinedButton.icon(
-                key: ValueKey('plan_reminder_time_${plan.id}'),
-                onPressed: onPickTime,
-                icon: const Icon(Icons.schedule_rounded),
-                label: Text(
-                  reminder == null ? '选择时间并开启' : '修改时间 ${reminder.hhmm}',
-                ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 4,
+                children: [
+                  if (reminder != null)
+                    OutlinedButton.icon(
+                      key: ValueKey('plan_reminder_weekdays_${plan.id}'),
+                      onPressed: onPickWeekdays,
+                      icon: const Icon(Icons.date_range_outlined),
+                      label: const Text('修改重复星期'),
+                    ),
+                  OutlinedButton.icon(
+                    key: ValueKey('plan_reminder_time_${plan.id}'),
+                    onPressed: onPickTime,
+                    icon: const Icon(Icons.schedule_rounded),
+                    label: Text(
+                      reminder == null ? '选择时间并开启' : '修改时间 ${reminder.hhmm}',
+                    ),
+                  ),
+                ],
               ),
             ),
           ],
@@ -439,11 +532,12 @@ class _ReminderMessage extends StatelessWidget {
   }
 }
 
+const _weekdayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
+
 String _weekdayLabel(Set<int> weekdays) {
   if (weekdays.length == 7) return '每天';
-  const labels = ['一', '二', '三', '四', '五', '六', '日'];
   final sorted = weekdays.toList()..sort();
-  return sorted.map((day) => '周${labels[day - 1]}').join('、');
+  return sorted.map((day) => _weekdayNames[day - 1]).join('、');
 }
 
 String _formatDate(CalendarDate date) =>

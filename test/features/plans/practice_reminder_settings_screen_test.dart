@@ -8,6 +8,7 @@ import 'package:guitar_pal/core/database/database_providers.dart';
 import 'package:guitar_pal/core/platform/practice_reminder_gateway.dart';
 import 'package:guitar_pal/domain/practice_plan/calendar_date.dart';
 import 'package:guitar_pal/domain/practice_plan/practice_plan.dart';
+import 'package:guitar_pal/domain/practice_plan/reminder_time.dart';
 import 'package:guitar_pal/domain/practice_source/practice_source.dart';
 import 'package:guitar_pal/features/library/data/drift_practice_source_repository.dart';
 import 'package:guitar_pal/features/plans/data/drift_practice_plan_repository.dart';
@@ -132,9 +133,76 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump(const Duration(milliseconds: 1));
   });
+
+  testWidgets('reschedules a saved reminder when its weekdays change', (
+    tester,
+  ) async {
+    final database = db.AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final gateway = _FakeReminderGateway()
+      ..permission = ReminderPermissionStatus.denied;
+    final reminder = ReminderTime(hour: 19, minute: 35);
+    await _seedPlan(database, reminderTime: reminder);
+    final repository = DriftPracticePlanRepository(database);
+    final original = (await repository.getById('plan-1'))!;
+    final newDate = original.startDate.addDays(1);
+    await _pumpSettings(tester, database, gateway);
+
+    final edit = find.byKey(const ValueKey('plan_reminder_weekdays_plan-1'));
+    final originalDay = find.byKey(
+      ValueKey('reminder_weekday_${original.startDate.weekday}'),
+    );
+    final newDay = find.byKey(ValueKey('reminder_weekday_${newDate.weekday}'));
+    final save = find.byKey(const Key('save_reminder_weekdays'));
+    await tester.ensureVisible(edit);
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    expect(tester.widget<FilterChip>(originalDay).selected, isTrue);
+    await tester.tap(originalDay);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ButtonStyleButton>(save).onPressed, isNull);
+    await tester.tap(newDay);
+    await tester.tap(find.byKey(const Key('cancel_reminder_weekdays')));
+    await tester.pumpAndSettle();
+    expect((await repository.getById('plan-1'))!.repeatWeekdays, {
+      original.startDate.weekday,
+    });
+
+    await tester.tap(edit);
+    await tester.pumpAndSettle();
+    await tester.tap(originalDay);
+    await tester.tap(newDay);
+    await tester.pumpAndSettle();
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+
+    final saved = (await repository.getById('plan-1'))!;
+    expect(saved.repeatWeekdays, {newDate.weekday});
+    expect(saved.startDate, original.startDate);
+    expect(saved.endDate, original.endDate);
+    expect(saved.reminderTime, reminder);
+    expect(gateway.permissionRequests, 0);
+    expect(gateway.lastSynchronizedPlans.single.repeatWeekdays, {
+      newDate.weekday,
+    });
+    expect(gateway.lastSynchronizedPlans.single.reminderTime, reminder);
+    expect(
+      find.textContaining(
+        '下次预定提醒 · ${newDate.year}/${newDate.month}/${newDate.day}',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 1));
+  });
 }
 
-Future<void> _seedPlan(db.AppDatabase database) async {
+Future<void> _seedPlan(
+  db.AppDatabase database, {
+  ReminderTime? reminderTime,
+}) async {
   final now = DateTime.now();
   final tomorrow = CalendarDate.fromDateTime(now).addDays(1);
   await DriftPracticeSourceRepository(database).save(
@@ -156,6 +224,7 @@ Future<void> _seedPlan(db.AppDatabase database) async {
       startDate: tomorrow,
       endDate: tomorrow.addDays(10),
       repeatWeekdays: {tomorrow.weekday},
+      reminderTime: reminderTime,
       createdAt: now,
       updatedAt: now,
     ),

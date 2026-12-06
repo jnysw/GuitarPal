@@ -94,6 +94,24 @@ class PracticePlanService {
     return updated;
   }
 
+  Future<PracticePlan> updateReminderWeekdays(
+    PracticePlan plan,
+    Set<int> repeatWeekdays,
+  ) async {
+    if (repeatWeekdays.isEmpty) {
+      throw const FormatException('请至少选择一个练习日');
+    }
+    final current = await _repository.getById(plan.id);
+    if (current == null) throw const FormatException('练习计划已不存在');
+
+    final updated = current.copyWith(
+      repeatWeekdays: repeatWeekdays,
+      updatedAt: _clock().toUtc(),
+    );
+    await _repository.save(updated);
+    return updated;
+  }
+
   void _validateInput(
     String name,
     PracticeGoal goal,
