@@ -15,6 +15,9 @@ import 'package:guitar_pal/features/plans/data/drift_practice_plan_repository.da
 import 'package:guitar_pal/features/plans/practice_reminder_providers.dart';
 import 'package:guitar_pal/features/plans/practice_reminder_settings_screen.dart';
 
+final _saveReminder = find.byKey(const Key('save_reminder_settings'));
+final _cancelReminder = find.byKey(const Key('cancel_reminder_settings'));
+
 void main() {
   testWidgets('empty reminder center offers to create a plan', (tester) async {
     final database = db.AppDatabase(NativeDatabase.memory());
@@ -68,6 +71,16 @@ void main() {
 
     await tester.tap(switchFinder);
     await tester.pumpAndSettle();
+    expect(gateway.permissionRequests, 0);
+    expect(gateway.lastSynchronizedPlans.single.reminderTime, isNull);
+    await tester.tap(_cancelReminder);
+    await tester.pumpAndSettle();
+    expect(tester.widget<SwitchListTile>(switchFinder).value, isFalse);
+
+    await tester.tap(switchFinder);
+    await tester.pumpAndSettle();
+    await tester.tap(_saveReminder);
+    await tester.pumpAndSettle();
 
     expect(gateway.permissionRequests, 1);
     expect(find.text('1 / 1 个计划已开启'), findsOneWidget);
@@ -106,6 +119,8 @@ void main() {
     await tester.ensureVisible(switchFinder);
     await tester.tap(switchFinder);
     await tester.pumpAndSettle();
+    await tester.tap(_saveReminder);
+    await tester.pumpAndSettle();
 
     expect(gateway.permissionRequests, 1);
     expect(gateway.lastSynchronizedPlans.single.reminderTime?.hhmm, '20:00');
@@ -134,7 +149,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   });
 
-  testWidgets('reschedules a saved reminder when its weekdays change', (
+  testWidgets('previews and saves both parts of a reminder together', (
     tester,
   ) async {
     final database = db.AppDatabase(NativeDatabase.memory());
@@ -148,21 +163,21 @@ void main() {
     final newDate = original.startDate.addDays(1);
     await _pumpSettings(tester, database, gateway);
 
-    final edit = find.byKey(const ValueKey('plan_reminder_weekdays_plan-1'));
+    final edit = find.byKey(const ValueKey('plan_reminder_edit_plan-1'));
     final originalDay = find.byKey(
       ValueKey('reminder_weekday_${original.startDate.weekday}'),
     );
     final newDay = find.byKey(ValueKey('reminder_weekday_${newDate.weekday}'));
-    final save = find.byKey(const Key('save_reminder_weekdays'));
+    final scheduledDate = '${newDate.year}/${newDate.month}/${newDate.day}';
     await tester.ensureVisible(edit);
     await tester.tap(edit);
     await tester.pumpAndSettle();
     expect(tester.widget<FilterChip>(originalDay).selected, isTrue);
     await tester.tap(originalDay);
     await tester.pumpAndSettle();
-    expect(tester.widget<ButtonStyleButton>(save).onPressed, isNull);
+    expect(tester.widget<ButtonStyleButton>(_saveReminder).onPressed, isNull);
     await tester.tap(newDay);
-    await tester.tap(find.byKey(const Key('cancel_reminder_weekdays')));
+    await tester.tap(_cancelReminder);
     await tester.pumpAndSettle();
     expect((await repository.getById('plan-1'))!.repeatWeekdays, {
       original.startDate.weekday,
@@ -173,25 +188,43 @@ void main() {
     await tester.tap(originalDay);
     await tester.tap(newDay);
     await tester.pumpAndSettle();
-    await tester.tap(save);
+    await tester.tap(find.byKey(const Key('reminder_editor_time')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Switch to text input mode'));
+    await tester.pumpAndSettle();
+    final fields = find.descendant(
+      of: find.byType(TimePickerDialog),
+      matching: find.byType(TextField),
+    );
+    await tester.enterText(fields.at(0), '18');
+    await tester.enterText(fields.at(1), '10');
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+
+    final preview = find.textContaining(
+      RegExp('下次预定提醒 · $scheduledDate .+ 18:10'),
+    );
+    expect(preview, findsOneWidget);
+    final draft = (await repository.getById('plan-1'))!;
+    expect(draft.repeatWeekdays, original.repeatWeekdays);
+    expect(draft.reminderTime, reminder);
+    final syncCount = gateway.synchronizations;
+
+    await tester.tap(_saveReminder);
     await tester.pumpAndSettle();
 
     final saved = (await repository.getById('plan-1'))!;
     expect(saved.repeatWeekdays, {newDate.weekday});
     expect(saved.startDate, original.startDate);
     expect(saved.endDate, original.endDate);
-    expect(saved.reminderTime, reminder);
+    expect(saved.reminderTime?.hhmm, '18:10');
     expect(gateway.permissionRequests, 0);
+    expect(gateway.synchronizations, syncCount + 1);
     expect(gateway.lastSynchronizedPlans.single.repeatWeekdays, {
       newDate.weekday,
     });
-    expect(gateway.lastSynchronizedPlans.single.reminderTime, reminder);
-    expect(
-      find.textContaining(
-        '下次预定提醒 · ${newDate.year}/${newDate.month}/${newDate.day}',
-      ),
-      findsOneWidget,
-    );
+    expect(gateway.lastSynchronizedPlans.single.reminderTime?.hhmm, '18:10');
+    expect(preview, findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 1));
@@ -256,6 +289,7 @@ final class _FakeReminderGateway extends MethodChannelPracticeReminderGateway {
   int permissionRequests = 0;
   int notificationSettingsOpened = 0;
   int exactAlarmSettingsOpened = 0;
+  int synchronizations = 0;
   List<PracticePlan> lastSynchronizedPlans = [];
 
   @override
@@ -284,6 +318,7 @@ final class _FakeReminderGateway extends MethodChannelPracticeReminderGateway {
 
   @override
   Future<void> synchronize(Iterable<PracticePlan> plans) async {
+    synchronizations += 1;
     lastSynchronizedPlans = plans.toList();
   }
 }
