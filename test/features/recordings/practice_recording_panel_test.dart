@@ -8,6 +8,71 @@ import 'package:guitar_pal/features/recordings/practice_recording_providers.dart
 import 'package:guitar_pal/features/recordings/presentation/practice_recording_panel.dart';
 
 void main() {
+  for (final requestedId in ['draft', 'outdated']) {
+    testWidgets(
+      'only the selected outcome draft enters silent review ($requestedId)',
+      (tester) async {
+        final repository = _MemoryRecordingRepository();
+        final recorder = _OutcomeAudioRecorder();
+        repository.drafts.add(
+          PracticeRecording(
+            id: 'draft',
+            sourceId: 'song',
+            planId: 'plan-a',
+            kind: PracticeRecordingKind.segmentTake,
+            filePath: 'practice_recordings/draft.m4a',
+            duration: const Duration(seconds: 10),
+            referenceStart: Duration.zero,
+            referenceSpeed: 1,
+            title: '练习 A',
+            note: '第六小节',
+            recordedAt: DateTime.utc(2026, 12, 16),
+          ),
+        );
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              practiceAudioRecorderProvider.overrideWithValue(recorder),
+              practiceRecordingRepositoryProvider.overrideWithValue(repository),
+              practiceRecordingDraftRepositoryProvider.overrideWithValue(
+                repository,
+              ),
+            ],
+            child: MaterialApp(
+              home: PracticeRecordingPanel(
+                sourceId: 'song',
+                planId: 'plan-a',
+                outcomeTitle: '主歌',
+                initialDraftId: requestedId,
+                captureReference: () => const PracticeRecordingReference(
+                  start: Duration.zero,
+                  speed: 1,
+                ),
+                referencePosition: () => Duration.zero,
+                referenceIsPlaying: () => false,
+                seekReference: (_) async {},
+                playReference: () async {},
+                pauseReference: () async {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        if (requestedId == 'draft') {
+          expect(find.text('第六小节'), findsOneWidget);
+          expect(find.text('保存成果录音'), findsOneWidget);
+        } else {
+          expect(find.text('还有一份草稿'), findsOneWidget);
+          expect(find.text('第六小节'), findsNothing);
+        }
+        expect(recorder.playedPosition, isNull);
+        expect(recorder.recording, isFalse);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+      },
+    );
+  }
+
   testWidgets(
     'standalone outcome supports pause, draft recovery and a pre-play seek',
     (tester) async {

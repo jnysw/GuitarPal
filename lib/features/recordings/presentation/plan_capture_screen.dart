@@ -8,7 +8,8 @@ import '../../segments/practice_segment_providers.dart';
 import 'practice_recording_panel.dart';
 
 class PlanCaptureScreen extends ConsumerWidget {
-  const PlanCaptureScreen({required this.planId, super.key});
+  const PlanCaptureScreen({required this.planId, this.draftId, super.key});
+  final String? draftId;
   final String planId;
 
   @override
@@ -51,6 +52,7 @@ class PlanCaptureScreen extends ConsumerWidget {
       key: ValueKey('capture_$planId'),
       sourceId: source.id,
       planId: plan.id,
+      initialDraftId: draftId,
       outcomeTitle: plan.name.contains(contextTitle)
           ? plan.name
           : '${plan.name} · $contextTitle',

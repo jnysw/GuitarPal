@@ -164,7 +164,7 @@ class _PracticeRecordingListState extends ConsumerState<PracticeRecordingList>
   }
 
   Future<void> _delete(PracticeRecording recording) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showPracticeDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除练习录音？'),
@@ -632,7 +632,7 @@ Future<PracticeRecording?> editRecordingInfo(
   BuildContext context,
   PracticeRecording recording,
 ) async {
-  final result = await showDialog<_RecordingEditResult>(
+  final result = await showPracticeDialog<_RecordingEditResult>(
     context: context,
     builder: (_) => _RecordingEditDialog(recording: recording),
   );

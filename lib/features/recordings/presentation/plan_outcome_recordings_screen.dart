@@ -343,7 +343,20 @@ class _PlanOutcomeRecordingsScreenState
     final recordings = ref.watch(practiceRecordingsForPlanProvider(plan.id));
     final source = ref.watch(practiceSourceByIdProvider(plan.sourceId));
     final sourceExists = source.asData?.value != null;
-    final sourceTitle = source.asData?.value?.title ?? '练习内容';
+    final sourceTitle = source.asData?.value?.title;
+    final draft = ref
+        .watch(
+          practiceRecordingDraftForPlanProvider((
+            sourceId: plan.sourceId,
+            planId: plan.id,
+          )),
+        )
+        .asData
+        ?.value;
+    final capture = Uri(
+      pathSegments: ['', 'plans', plan.id, 'record'],
+      queryParameters: draft == null ? null : {'draft': draft.id},
+    );
     return recordings.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (_, _) => const _CenteredMessage(message: '暂时无法读取成果录音。'),
@@ -374,18 +387,31 @@ class _PlanOutcomeRecordingsScreenState
                 children: [
                   StudioTitle(
                     plan.name,
-                    subtitle: '$sourceTitle · 已保存 ${outcomes.length} 次阶段成果',
+                    subtitle: [
+                      if (sourceTitle != null &&
+                          !plan.name.contains(sourceTitle))
+                        sourceTitle,
+                      '已保存 ${outcomes.length} 次阶段成果',
+                    ].join(' · '),
                   ),
+                  if (draft != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      '草稿 · ${draft.title} · ${_formatDuration(draft.duration)}',
+                      style: practiceText(14, color: Studio.lime),
+                      key: const Key('plan_outcomes_draft'),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   StudioAction(
-                    '录制新的计划成果',
-                    sourceExists
-                        ? () => _openRoute(
-                            '/plans/${Uri.encodeComponent(plan.id)}/record',
-                          )
-                        : null,
-                    key: const Key('plan_outcomes_record_new'),
-                    icon: Icons.mic_none_rounded,
+                    draft == null ? '录制新的计划成果' : '继续回听草稿',
+                    sourceExists ? () => _openRoute(capture.toString()) : null,
+                    key: draft == null
+                        ? const Key('plan_outcomes_record_new')
+                        : const Key('plan_outcomes_resume'),
+                    icon: draft == null
+                        ? Icons.mic_none_rounded
+                        : Icons.headphones_rounded,
                   ),
                   const SizedBox(height: 10),
                   Row(
@@ -447,7 +473,11 @@ class _PlanOutcomeRecordingsScreenState
               ),
             ),
             const SizedBox(height: 10),
-            if (outcomes.isEmpty)
+            if (outcomes.isEmpty && draft != null)
+              const StudioCard(
+                child: StudioTitle('草稿已保留', subtitle: '回听并保存后，录音就会出现在成果时间线上。'),
+              )
+            else if (outcomes.isEmpty)
               _EmptyOutcomeCard(
                 canRecord: sourceExists,
                 onRecord: () => _startPractice(context, plan),

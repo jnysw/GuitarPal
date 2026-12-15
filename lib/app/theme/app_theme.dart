@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 
-abstract final class AppTheme {
-  static const Color _seedColor = Color(0xFFD97706);
+import '../practice_design/practice_design.dart';
 
+abstract final class AppTheme {
   static ThemeData get light => _build(Brightness.light);
 
   static ThemeData get dark => _build(Brightness.dark);
 
   static ThemeData _build(Brightness brightness) {
     final colorScheme = ColorScheme.fromSeed(
-      seedColor: _seedColor,
+      seedColor: PracticeColors.violet,
       brightness: brightness,
     );
 

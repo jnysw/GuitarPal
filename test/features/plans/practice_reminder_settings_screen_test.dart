@@ -225,6 +225,45 @@ void main() {
     await tester.pump(const Duration(milliseconds: 1));
   });
 
+  testWidgets('weekday and wheel editor fits a compact phone at large text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+    final database = db.AppDatabase(NativeDatabase.memory());
+    addTearDown(database.close);
+    final initial = ReminderTime(hour: 23, minute: 59);
+    await _seedPlan(database, reminderTime: initial);
+    await _pumpSettings(tester, database, _FakeReminderGateway());
+    Future<void> tap(Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+
+    await tap(find.byKey(const ValueKey('plan_reminder_edit_plan-1')));
+    expect(find.byType(FilterChip), findsNWidgets(7));
+    await tap(find.byKey(const Key('reminder_editor_time')));
+    expect(find.text('手动输入'), findsOneWidget);
+    await tap(find.text('确定时间'));
+    await tap(_saveReminder);
+    expect(
+      (await DriftPracticePlanRepository(database).getById('plan-1'))!
+          .reminderTime,
+      initial,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('previews and saves both parts of a reminder together', (
     tester,
   ) async {
@@ -267,7 +306,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('reminder_editor_time')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Switch to text input mode'));
+    expect(find.text('确定时间'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('reminder_time_input')));
     await tester.pumpAndSettle();
     final fields = find.descendant(
       of: find.byType(TimePickerDialog),

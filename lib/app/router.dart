@@ -253,8 +253,10 @@ final GoRouter appRouter = GoRouter(
     ),
     GoRoute(
       path: '/plans/:planId/record',
-      builder: (_, state) =>
-          PlanCaptureScreen(planId: state.pathParameters['planId']!),
+      builder: (_, state) => PlanCaptureScreen(
+        planId: state.pathParameters['planId']!,
+        draftId: state.uri.queryParameters['draft'],
+      ),
     ),
     GoRoute(
       path: '/plans/:planId/recordings',

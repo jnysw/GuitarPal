@@ -135,6 +135,36 @@ class _TimeWheelsState extends State<_TimeWheels> {
   late final _minute = FixedExtentScrollController(
     initialItem: widget.initial.minute,
   );
+  ReminderTime get _selected => ReminderTime(
+    hour: _hour.selectedItem % 24,
+    minute: _minute.selectedItem % 60,
+  );
+
+  Future<void> _enterTime() async {
+    final value = _selected;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: value.hour, minute: value.minute),
+      initialEntryMode: TimePickerEntryMode.input,
+      helpText: '输入提醒时间',
+      cancelText: '取消',
+      confirmText: '确定',
+      hourLabelText: '小时',
+      minuteLabelText: '分钟',
+      errorInvalidText: '请输入有效的 24 小时时间',
+      builder: (context, child) => MediaQuery(
+        data: MediaQuery.of(context).copyWith(alwaysUse24HourFormat: true),
+        child: child!,
+      ),
+    );
+    if (mounted && time != null) {
+      Navigator.pop(
+        context,
+        ReminderTime(hour: time.hour, minute: time.minute),
+      );
+    }
+  }
+
   @override
   void dispose() {
     _hour.dispose();
@@ -154,7 +184,10 @@ class _TimeWheelsState extends State<_TimeWheels> {
         label: label,
         child: CupertinoPicker(
           scrollController: controller,
-          itemExtent: 44,
+          itemExtent: (MediaQuery.textScalerOf(context).scale(24) * 1.35).clamp(
+            44.0,
+            72.0,
+          ),
           looping: true,
           onSelectedItemChanged: (_) {},
           children: [
@@ -191,17 +224,31 @@ class _TimeWheelsState extends State<_TimeWheels> {
             ),
           ),
         ),
-        const SizedBox(height: 16),
-        StudioAction(
-          '确定时间',
-          () => Navigator.pop(
-            context,
-            ReminderTime(
-              hour: _hour.selectedItem % 24,
-              minute: _minute.selectedItem % 60,
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: PracticePill(
+                '手动输入',
+                _enterTime,
+                key: const Key('reminder_time_input'),
+                icon: Icons.keyboard_alt_outlined,
+                height: 48,
+                color: widget.light ? PracticeColors.mist : Studio.panel,
+                foreground: color,
+                border: widget.light ? Studio.lightEdge : Studio.edge,
+              ),
             ),
-          ),
-          arrow: false,
+            const SizedBox(width: 10),
+            Expanded(
+              flex: 2,
+              child: StudioAction(
+                '确定时间',
+                () => Navigator.pop(context, _selected),
+                arrow: false,
+              ),
+            ),
+          ],
         ),
       ],
     );

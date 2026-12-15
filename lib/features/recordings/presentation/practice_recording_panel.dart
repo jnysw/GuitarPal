@@ -39,6 +39,7 @@ class PracticeRecordingPanel extends ConsumerStatefulWidget {
     required this.pauseReference,
     this.planId,
     this.outcomeTitle,
+    this.initialDraftId,
     this.enabled = true,
     this.studio = false,
     this.onWorkflowActiveChanged,
@@ -51,6 +52,7 @@ class PracticeRecordingPanel extends ConsumerStatefulWidget {
   final String sourceId;
   final String? planId;
   final String? outcomeTitle;
+  final String? initialDraftId;
   final bool enabled, studio;
   final PracticeRecordingReference Function() captureReference;
   final Duration Function() referencePosition;
@@ -94,6 +96,7 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
   bool _permissionPermanentlyDenied = false;
   bool _draftPersisted = false;
   bool _openingDraft = false;
+  String? _handledDraftId;
   bool _starting = false;
   bool _tabVisible = true;
   final _history = GlobalKey<PracticeTakeHistoryState>();
@@ -818,6 +821,23 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
     final draft = ref.watch(draftProvider);
     if (_standalone) {
       final pending = draft.asData?.value;
+      // A timeline can be stale. Never open a replacement take by accident.
+      if (widget.planId != null &&
+          pending != null &&
+          pending.id == widget.initialDraftId &&
+          pending.id != _handledDraftId) {
+        _handledDraftId = pending.id;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || widget.initialDraftId != pending.id) return;
+          final current = ref.read(draftProvider).asData?.value;
+          if (current != null &&
+              current.id == pending.id &&
+              current.sourceId == widget.sourceId &&
+              current.planId == widget.planId) {
+            unawaited(_resumeDraft(current));
+          }
+        });
+      }
       final idle = _phase == _RecordingPhase.idle;
       final recording = _phase == _RecordingPhase.recording;
       final review =
