@@ -51,6 +51,7 @@ class LocalVideoPlatformView(
     private var videoWidth = 0
     private var videoHeight = 0
     private var hasRenderedFrame = false
+    private var redrawAfterSeek = false
     private var playerError: String? = null
     private var stems: StemMixEngine? = null
     private var stemGains = mapOf<String, Double>()
@@ -110,7 +111,7 @@ class LocalVideoPlatformView(
             try {
                 player.setSurface(outputSurface)
                 if (isPrepared) {
-                    restorePositionOnAttachedSurface(player)
+                    restorePositionOnAttachedSurface()
                     if (pendingPlay) startPlayer()
                 }
             } catch (_: Throwable) {
@@ -153,7 +154,14 @@ class LocalVideoPlatformView(
     }
 
     override fun onSurfaceTextureUpdated(surfaceTexture: SurfaceTexture) {
-        if (!hasRenderedFrame && !isDisposed) {
+        if (isDisposed) return
+        // TextureView latches the new buffer during drawing. A paused decoder
+        // won't produce the next frame that normally refreshes Flutter's layer.
+        if (redrawAfterSeek) {
+            redrawAfterSeek = false
+            container.postInvalidateOnAnimation()
+        }
+        if (!hasRenderedFrame) {
             hasRenderedFrame = true
             emitState()
         }
@@ -366,7 +374,7 @@ class LocalVideoPlatformView(
                 updateTextureLayout()
                 applySpeed(preparedPlayer, speed)
                 applyVolume(preparedPlayer, if (stemsActive) 0f else volume)
-                restorePositionOnAttachedSurface(preparedPlayer)
+                restorePositionOnAttachedSurface()
                 if (pendingPlay) startPlayer()
                 emitState()
             }
@@ -410,12 +418,12 @@ class LocalVideoPlatformView(
         }
     }
 
-    private fun restorePositionOnAttachedSurface(player: MediaPlayer) {
+    private fun restorePositionOnAttachedSurface() {
         val position = pendingSeekMilliseconds ?: return
         try {
             val duration = safeDuration()
             val target = if (duration > 0) position.coerceIn(0, duration) else position
-            player.seekTo(target)
+            seekPicture(target)
             pendingSeekMilliseconds = null
         } catch (_: Throwable) {
             playerError = "恢复视频画面失败"
@@ -569,7 +577,12 @@ class LocalVideoPlatformView(
     }
     private fun seekPicture(position: Int) {
         if (!isPrepared) { pendingSeekMilliseconds = position; return }
-        if (Build.VERSION.SDK_INT >= 26) mediaPlayer?.seekTo(position.toLong(), MediaPlayer.SEEK_CLOSEST) else mediaPlayer?.seekTo(position)
+        redrawAfterSeek = !safeIsPlaying()
+        if (Build.VERSION.SDK_INT >= 26) {
+            mediaPlayer?.seekTo(position.toLong(), MediaPlayer.SEEK_CLOSEST)
+        } else {
+            mediaPlayer?.seekTo(position)
+        }
     }
     private fun synchronizePicture() {
         val engine = stems ?: return

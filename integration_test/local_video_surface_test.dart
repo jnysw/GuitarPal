@@ -29,7 +29,7 @@ void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
   testWidgets(
-    'TextureView prepares the local video and renders its first frame',
+    'TextureView renders the first frame and paused seeks including after a hidden preview',
     (tester) async {
       if (!Platform.isAndroid) return;
 
@@ -48,6 +48,8 @@ void main() {
       });
 
       final channelCompleter = Completer<MethodChannel>();
+      final previewHidden = ValueNotifier(false);
+      addTearDown(previewHidden.dispose);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -56,19 +58,24 @@ void main() {
               child: SizedBox(
                 width: 320,
                 height: 180,
-                child: AndroidView(
-                  viewType: 'com.guitarpal/local_video_player',
-                  creationParams: {'path': videoFile.path},
-                  creationParamsCodec: const StandardMessageCodec(),
-                  onPlatformViewCreated: (viewId) {
-                    if (!channelCompleter.isCompleted) {
-                      channelCompleter.complete(
-                        MethodChannel(
-                          'com.guitarpal/local_video_player/$viewId',
-                        ),
-                      );
-                    }
-                  },
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: previewHidden,
+                  builder: (_, hidden, video) =>
+                      Offstage(offstage: hidden, child: video),
+                  child: AndroidView(
+                    viewType: 'com.guitarpal/local_video_player',
+                    creationParams: {'path': videoFile.path},
+                    creationParamsCodec: const StandardMessageCodec(),
+                    onPlatformViewCreated: (viewId) {
+                      if (!channelCompleter.isCompleted) {
+                        channelCompleter.complete(
+                          MethodChannel(
+                            'com.guitarpal/local_video_player/$viewId',
+                          ),
+                        );
+                      }
+                    },
+                  ),
                 ),
               ),
             ),
@@ -133,6 +140,25 @@ void main() {
       final platformViewRect = tester.getRect(find.byType(AndroidView));
       final logicalViewSize =
           tester.view.physicalSize / tester.view.devicePixelRatio;
+      Future<void> seekPaused(int ms) async {
+        await channel.invokeMethod<void>('seekTo', {'milliseconds': ms});
+        await _waitForSnapshot(
+          tester,
+          channel,
+          (state) =>
+              state['playing'] == false &&
+              ((state['positionMilliseconds'] as num) - ms).abs() <= 100,
+        );
+      }
+
+      // Reproduce switching segments with the preview collapsed, in the
+      // normal AndroidView compositor before PixelCopy replaces its surface.
+      previewHidden.value = true;
+      await tester.pump();
+      await seekPaused(5000);
+      await tester.pump(const Duration(milliseconds: 200));
+      previewHidden.value = false;
+      await tester.pump();
       // Wait for the TextureView producer and the platform-view layer before
       // converting the Flutter surface. An early conversion can pin a black
       // image even on subsequent PixelCopy calls.
@@ -141,40 +167,48 @@ void main() {
       }
       await binding.convertFlutterSurfaceToImage();
       await tester.pump(const Duration(milliseconds: 500));
-      late _PixelEvidence pixelEvidence;
-      for (var attempt = 0; attempt < 5; attempt++) {
-        // Each pump produces a new compositor frame. A single long wait can
-        // still capture the old, black texture on a cold emulator.
-        await tester.pump(const Duration(milliseconds: 180));
-        await tester.pump();
-        final screenshot = await binding.takeScreenshot(
-          'local-video-texture-first-frame-$attempt',
-        );
-        expect(screenshot, isNotEmpty);
-        pixelEvidence = await _inspectVideoCenterPixels(
-          screenshot,
-          platformViewRect: platformViewRect,
-          logicalViewSize: logicalViewSize,
-        );
-        if (pixelEvidence.nonBlackFraction > .01 &&
-            pixelEvidence.lumaRange > 8) {
-          break;
+      // At (64, 61) the 160x90 synthetic pattern is magenta at 5 s and yellow
+      // at 3 s. The sign of B - G distinguishes them despite codec variation.
+      Future<void> expectPicture(int time, int direction) async {
+        late _PixelEvidence pixels;
+        for (var attempt = 0; attempt < 5; attempt++) {
+          await tester.pump(const Duration(milliseconds: 180));
+          await tester.pump();
+          final png = await binding
+              .takeScreenshot('paused-$time-$attempt')
+              .timeout(const Duration(seconds: 8));
+          pixels = await _inspectVideoCenterPixels(
+            png,
+            platformViewRect: platformViewRect,
+            logicalViewSize: logicalViewSize,
+          );
+          if (direction * pixels.probeBlueMinusGreen > 95 &&
+              pixels.nonBlackFraction > .01 &&
+              pixels.lumaRange > 8) {
+            break;
+          }
         }
+        expect(
+          pixels.nonBlackFraction,
+          greaterThan(.01),
+          reason:
+              'TextureView reported a frame, but the video was black. $pixels',
+        );
+        expect(
+          pixels.lumaRange,
+          greaterThan(8),
+          reason: 'The video frame had no meaningful variation. $pixels',
+        );
+        expect(
+          direction * pixels.probeBlueMinusGreen,
+          greaterThan(95),
+          reason: 'Paused seek did not present the frame at $time ms. $pixels',
+        );
       }
-      expect(
-        pixelEvidence.nonBlackFraction,
-        greaterThan(0.01),
-        reason:
-            'TextureView reported a frame, but its central pixels were black. '
-            '$pixelEvidence',
-      );
-      expect(
-        pixelEvidence.lumaRange,
-        greaterThan(8),
-        reason:
-            'TextureView reported a frame, but its central pixels had no '
-            'meaningful variation. $pixelEvidence',
-      );
+
+      await expectPicture(5000, 1);
+      await seekPaused(3000);
+      await expectPicture(3000, -1);
 
       await channel.invokeMethod<void>('pause');
       await tester.pumpWidget(const SizedBox.shrink());
@@ -485,6 +519,15 @@ Future<_PixelEvidence> _inspectVideoCenterPixels(
         image.height,
       );
 
+      final probe = ui.Rect.fromCenter(
+        center: Offset(
+          (platformViewRect.left + platformViewRect.width * 64 / 160) * scaleX,
+          (platformViewRect.top + platformViewRect.height * 61 / 90) * scaleY,
+        ),
+        width: platformViewRect.width * scaleX * .034,
+        height: platformViewRect.height * scaleY * .034,
+      );
+      var probeCount = 0, probeDelta = 0;
       var sampledPixels = 0;
       var nonBlackPixels = 0;
       var minimumLuma = 255;
@@ -495,6 +538,13 @@ Future<_PixelEvidence> _inspectVideoCenterPixels(
           final red = pixels[offset];
           final green = pixels[offset + 1];
           final blue = pixels[offset + 2];
+          if (x >= probe.left &&
+              x < probe.right &&
+              y >= probe.top &&
+              y < probe.bottom) {
+            probeCount++;
+            probeDelta += blue - green;
+          }
           final luma = (red * 54 + green * 183 + blue * 19) >> 8;
           sampledPixels++;
           if (red > 8 || green > 8 || blue > 8) nonBlackPixels++;
@@ -504,6 +554,7 @@ Future<_PixelEvidence> _inspectVideoCenterPixels(
       }
 
       return _PixelEvidence(
+        probeBlueMinusGreen: probeDelta / probeCount,
         sampledPixels: sampledPixels,
         nonBlackPixels: nonBlackPixels,
         minimumLuma: minimumLuma,
@@ -520,12 +571,14 @@ Future<_PixelEvidence> _inspectVideoCenterPixels(
 class _PixelEvidence {
   const _PixelEvidence({
     required this.sampledPixels,
+    required this.probeBlueMinusGreen,
     required this.nonBlackPixels,
     required this.minimumLuma,
     required this.maximumLuma,
   });
 
   final int sampledPixels;
+  final double probeBlueMinusGreen;
   final int nonBlackPixels;
   final int minimumLuma;
   final int maximumLuma;
@@ -537,7 +590,7 @@ class _PixelEvidence {
   String toString() =>
       'sampled=$sampledPixels, nonBlack=$nonBlackPixels '
       '(${(nonBlackFraction * 100).toStringAsFixed(1)}%), '
-      'luma=$minimumLuma..$maximumLuma';
+      'luma=$minimumLuma..$maximumLuma, probe=$probeBlueMinusGreen';
 }
 
 final class _EmptyPracticeSegmentRepository

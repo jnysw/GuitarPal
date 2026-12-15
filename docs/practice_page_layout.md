@@ -24,6 +24,6 @@
 ## 验证入口
 
 - `integration_test/local_video_analysis_workspace_test.dart` 覆盖和弦时间线、校准、回听、音量、倍速、片段笔记和横竖屏切换。
-- `integration_test/local_video_surface_test.dart` 通过 Android PixelCopy 检查实际渲染帧。
+- `integration_test/local_video_surface_test.dart` 通过 Android PixelCopy 检查实际渲染帧。测试在收起预览时定位到第 5 秒，再展开并退回第 3 秒。两次都在暂停状态下核对画面与播放位置。
 - `integration_test/video_mix_restore_test.dart` 覆盖离线恢复、轨道调节和录音前后的音源切换。
 - `test/features/player/widgets/practice_workspace_test.dart` 覆盖短屏、键盘和大字号下的交互。
