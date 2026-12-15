@@ -303,11 +303,12 @@ object PracticeReminderScheduler {
             @Suppress("DEPRECATION")
             Notification.Builder(context)
         }
+        val message = if (spec.sourceId == "daily") spec.title else "现在开始「${spec.title}」的练习"
         val notification = builder
             .setSmallIcon(android.R.drawable.ic_popup_reminder)
             .setContentTitle("练习时间到了")
             .setContentText(spec.title)
-            .setStyle(Notification.BigTextStyle().bigText("现在开始「${spec.title}」的练习"))
+            .setStyle(Notification.BigTextStyle().bigText(message))
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
             .build()

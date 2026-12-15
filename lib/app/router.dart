@@ -18,16 +18,21 @@ import '../features/inbox/inbox_screen.dart';
 import '../features/library/practice_library_screen.dart';
 import '../features/library/practice_source_detail_screen.dart';
 import '../features/plans/plan_overview_screen.dart';
+import '../features/plans/practice_footprints_screen.dart';
 import '../features/plans/plan_editor_screen.dart';
 import '../features/plans/quick_plan_screen.dart';
 import '../features/plans/practice_reminder_settings_screen.dart';
+import '../features/plans/daily_reminders_screen.dart';
 import '../features/player/application/practice_resume.dart';
 import '../features/player/practice_player_screen.dart';
 import '../features/profile/account_and_sync_screen.dart';
 import '../features/profile/profile_screen.dart';
+import '../features/profile/profile_support.dart';
+import '../features/profile/device_profile_screen.dart';
 import '../features/profile/app_settings_screen.dart';
 import '../features/profile/practice_insights_screen.dart';
 import '../features/recordings/presentation/plan_outcome_recordings_screen.dart';
+import '../features/recordings/presentation/plan_capture_screen.dart';
 import 'navigation/app_navigation_shell.dart';
 
 final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
@@ -141,6 +146,23 @@ final GoRouter appRouter = GoRouter(
               builder: (context, state) => const ProfileScreen(),
               routes: [
                 GoRoute(
+                  parentNavigatorKey: _rootNavigatorKey,
+                  path: 'edit',
+                  builder: (_, _) => const DeviceProfileScreen(),
+                ),
+                GoRoute(
+                  parentNavigatorKey: _rootNavigatorKey,
+                  path: 'feedback',
+                  builder: (_, _) => const FeedbackScreen(),
+                ),
+                for (final article in ProfileArticle.values)
+                  GoRoute(
+                    parentNavigatorKey: _rootNavigatorKey,
+                    path: article.name,
+                    builder: (_, _) => ProfileArticleScreen(article),
+                  ),
+                GoRoute(
+                  parentNavigatorKey: _rootNavigatorKey,
                   path: 'settings',
                   builder: (context, state) => const AppSettingsScreen(),
                 ),
@@ -170,6 +192,7 @@ final GoRouter appRouter = GoRouter(
           path: 'local/:draftId',
           builder: (context, state) => LocalVideoDraftScreen(
             draftId: state.pathParameters['draftId']!,
+            origin: state.uri.queryParameters['origin'],
             returnToPlan: state.uri.queryParameters['returnTo'] == 'plan',
           ),
         ),
@@ -188,6 +211,10 @@ final GoRouter appRouter = GoRouter(
       },
     ),
     GoRoute(
+      path: '/plans/footprints',
+      builder: (context, state) => const PracticeFootprintsScreen(),
+    ),
+    GoRoute(
       path: '/plans/quick',
       builder: (context, state) => QuickPlanScreen(
         sourceId: state.uri.queryParameters['sourceId'] ?? '',
@@ -197,12 +224,17 @@ final GoRouter appRouter = GoRouter(
     GoRoute(
       path: '/plans/new',
       builder: (context, state) => PlanEditorScreen(
+        fromImport: state.uri.queryParameters['from'] == 'import',
         initialSourceId: state.uri.queryParameters['sourceId'],
         initialSegmentId: state.uri.queryParameters['segmentId'],
         preset: state.extra is PlanEditorPreset
             ? state.extra as PlanEditorPreset
             : null,
       ),
+    ),
+    GoRoute(
+      path: '/plans/daily',
+      builder: (_, _) => const DailyRemindersScreen(),
     ),
     GoRoute(
       path: '/plans/reminders',
@@ -218,6 +250,11 @@ final GoRouter appRouter = GoRouter(
       path: '/plans/:planId/edit',
       builder: (context, state) =>
           PlanEditorScreen(planId: state.pathParameters['planId']),
+    ),
+    GoRoute(
+      path: '/plans/:planId/record',
+      builder: (_, state) =>
+          PlanCaptureScreen(planId: state.pathParameters['planId']!),
     ),
     GoRoute(
       path: '/plans/:planId/recordings',

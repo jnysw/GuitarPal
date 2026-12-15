@@ -18,7 +18,7 @@ import 'package:guitar_pal/features/audio_tools/domain/legacy_algorithm_models.d
 import 'package:guitar_pal/features/audio_tools/domain/stem_mix_settings.dart';
 import 'package:guitar_pal/features/performance/data/backing_preset_store.dart';
 import 'package:guitar_pal/features/performance/performance_providers.dart';
-import 'package:guitar_pal/features/performance/presentation/light_glass.dart';
+import 'package:guitar_pal/features/performance/presentation/stage_glass.dart';
 import 'package:guitar_pal/features/performance/performance_prepare_screen.dart';
 
 import 'performance_backing_test.dart' show fixtureCandidate;

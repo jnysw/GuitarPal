@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/practice_design/studio.dart';
 import '../../core/platform/practice_reminder_gateway.dart';
 import '../../domain/practice_plan/calendar_date.dart';
 import '../../domain/practice_plan/practice_plan.dart';
@@ -11,8 +11,11 @@ import '../../domain/practice_segment/practice_segment.dart';
 import '../../domain/practice_source/practice_source.dart';
 import '../library/practice_source_providers.dart';
 import '../segments/practice_segment_providers.dart';
+import 'plan_ready_screen.dart';
 import 'practice_plan_providers.dart';
 import 'practice_reminder_providers.dart';
+import 'widgets/plan_components.dart';
+import 'widgets/plan_pickers.dart';
 
 /// Stable widget keys exposed for navigation and widget tests.
 abstract final class PlanEditorKeys {
@@ -49,6 +52,7 @@ class PlanEditorScreen extends ConsumerStatefulWidget {
     this.initialSourceId,
     this.initialSegmentId,
     this.preset,
+    this.fromImport = false,
     super.key,
   });
 
@@ -56,6 +60,7 @@ class PlanEditorScreen extends ConsumerStatefulWidget {
   final String? initialSourceId;
   final String? initialSegmentId;
   final PlanEditorPreset? preset;
+  final bool fromImport;
 
   bool get isEditing => planId != null;
 
@@ -64,18 +69,7 @@ class PlanEditorScreen extends ConsumerStatefulWidget {
 }
 
 class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
-  static const _wholeSourceValue = '__whole_source__';
-  static const _weekdayLabels = <int, String>{
-    DateTime.monday: '一',
-    DateTime.tuesday: '二',
-    DateTime.wednesday: '三',
-    DateTime.thursday: '四',
-    DateTime.friday: '五',
-    DateTime.saturday: '六',
-    DateTime.sunday: '日',
-  };
-
-  final _formKey = GlobalKey<FormState>();
+  bool _prefilled = false;
   final _nameController = TextEditingController();
   final _loopsController = TextEditingController(text: '10');
   final _minutesController = TextEditingController(text: '10');
@@ -85,13 +79,13 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
   String? _selectedSourceId;
   String? _selectedSegmentId;
   PracticeGoalType _goalType = PracticeGoalType.loops;
-  Set<int> _repeatWeekdays = Set<int>.of(_weekdayLabels.keys);
+  Set<int> _repeatWeekdays = {1, 2, 3, 4, 5, 6, 7};
   bool _reminderEnabled = false;
   ReminderTime _reminderTime = ReminderTime(hour: 20, minute: 0);
   PracticePlan? _editingPlan;
   bool _didInitializeEditingPlan = false;
   bool _isSaving = false;
-  bool _showWeekdayError = false;
+  PracticePlan? _ready;
 
   @override
   void initState() {
@@ -151,6 +145,7 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (_ready case final plan?) return PlanReadyScreen(plan: plan);
     final planId = widget.planId;
     if (planId != null) {
       final plan = ref.watch(practicePlanByIdProvider(planId));
@@ -200,6 +195,8 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
     final sources = ref.watch(practiceSourcesProvider);
     return _EditorScaffold(
       key: PlanEditorKeys.screen,
+      editing: widget.isEditing,
+      busy: _isSaving,
       title: widget.isEditing ? '编辑计划' : '新建计划',
       child: sources.when(
         loading: () => const Center(child: CircularProgressIndicator()),
@@ -223,459 +220,295 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
   }
 
   Widget _buildForm(List<PracticeSource> sources) {
-    final selectedSource = sources
-        .where((source) => source.id == _selectedSourceId)
-        .firstOrNull;
-    final selectedSourceId = selectedSource?.id;
-    final segments = selectedSourceId == null
+    final media = sources.where((s) => s.id == _selectedSourceId).firstOrNull;
+    final segments = media == null
         ? null
-        : ref.watch(practiceSegmentsProvider(selectedSourceId));
+        : ref.watch(practiceSegmentsProvider(media.id));
+    final available = segments?.asData?.value ?? const <PracticeSegment>[];
+    final segment = available
+        .where((s) => s.id == _selectedSegmentId)
+        .firstOrNull;
+    final loops = _goalType == PracticeGoalType.loops;
+    final enabled = !_isSaving;
+    final missing = _selectedSegmentId != null && segment == null;
+    if (!widget.isEditing && media != null && !_prefilled) {
+      _prefilled = true;
+      if (_nameController.text.isEmpty) {
+        _nameController.text = media.title.characters.take(120).toString();
+      }
+    }
 
-    return Form(
-      key: _formKey,
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 36),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _SectionCard(
-                  title: '基本信息',
-                  child: TextFormField(
-                    key: PlanEditorKeys.nameField,
-                    controller: _nameController,
-                    maxLength: 120,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: '计划名称',
-                      hintText: '例如：一周指弹强化',
-                      border: OutlineInputBorder(),
-                    ),
-                    validator: (value) {
-                      final name = value?.trim() ?? '';
-                      if (name.isEmpty) return '请输入计划名称';
-                      if (name.length > 120) return '计划名称不能超过 120 个字符';
-                      return null;
-                    },
-                  ),
-                ),
-                const SizedBox(height: 14),
-                _SectionCard(
-                  title: '练习内容',
-                  description: '一个计划先聚焦一个整曲或片段，之后可以继续创建其他计划。',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      KeyedSubtree(
-                        key: ValueKey(
-                          'plan_source_selection-'
-                          '${selectedSourceId ?? 'none'}-${sources.length}',
-                        ),
-                        child: DropdownButtonFormField<String>(
-                          key: PlanEditorKeys.sourceDropdown,
-                          initialValue: selectedSourceId,
-                          isExpanded: true,
-                          decoration: const InputDecoration(
-                            labelText: '来源',
-                            border: OutlineInputBorder(),
-                          ),
-                          items: sources
-                              .map(
-                                (source) => DropdownMenuItem(
-                                  value: source.id,
-                                  child: Text(
-                                    '${source.title} · '
-                                    '${_platformLabel(source.platform)}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ),
-                              )
-                              .toList(growable: false),
-                          onChanged: _isSaving
-                              ? null
-                              : (value) {
-                                  setState(() {
-                                    _selectedSourceId = value;
-                                    _selectedSegmentId = null;
-                                  });
-                                },
-                          validator: (_) {
-                            if (_selectedSourceId == null) return '请选择练习来源';
-                            if (selectedSource == null) {
-                              return '所选练习来源已不存在，请重新选择';
-                            }
-                            return null;
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      if (selectedSource == null)
-                        Text(
-                          _selectedSourceId == null
-                              ? '请先选择一个练习来源。'
-                              : '原练习来源已不存在，请重新选择。',
-                          style: TextStyle(
-                            color: _selectedSourceId == null
-                                ? Theme.of(context).colorScheme.onSurfaceVariant
-                                : Theme.of(context).colorScheme.error,
-                          ),
-                        )
-                      else
-                        _buildSegmentSelector(selectedSource, segments!),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                _SectionCard(
-                  title: '练习目标',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SegmentedButton<PracticeGoalType>(
-                        key: PlanEditorKeys.goalTypeControl,
-                        segments: const [
-                          ButtonSegment(
-                            value: PracticeGoalType.loops,
-                            icon: Icon(Icons.repeat_rounded),
-                            label: Text('循环次数'),
-                          ),
-                          ButtonSegment(
-                            value: PracticeGoalType.duration,
-                            icon: Icon(Icons.timer_outlined),
-                            label: Text('练习分钟'),
-                          ),
-                        ],
-                        selected: {_goalType},
-                        onSelectionChanged: _isSaving
-                            ? null
-                            : (selection) =>
-                                  setState(() => _goalType = selection.single),
-                      ),
-                      const SizedBox(height: 14),
-                      if (_goalType == PracticeGoalType.loops)
-                        TextFormField(
-                          key: PlanEditorKeys.loopGoalField,
-                          controller: _loopsController,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                          ],
-                          decoration: const InputDecoration(
-                            labelText: '目标循环次数',
-                            suffixText: '遍',
-                            border: OutlineInputBorder(),
-                          ),
-                          validator: (value) => _validatePositiveInteger(
-                            value,
-                            emptyMessage: '请输入目标循环次数',
-                            invalidMessage: '循环次数必须是大于 0 的整数',
-                          ),
-                        )
-                      else
-                        TextFormField(
-                          key: PlanEditorKeys.durationGoalField,
-                          controller: _minutesController,
-                          keyboardType: TextInputType.number,
-                          inputFormatters: [
-                            FilteringTextInputFormatter.digitsOnly,
-                          ],
-                          decoration: const InputDecoration(
-                            labelText: '目标练习时长',
-                            suffixText: '分钟',
-                            border: OutlineInputBorder(),
-                          ),
-                          validator: (value) => _validatePositiveInteger(
-                            value,
-                            emptyMessage: '请输入目标练习分钟',
-                            invalidMessage: '练习分钟必须是大于 0 的整数',
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                _SectionCard(
-                  title: '日期与重复',
-                  description: '计划会在起止日期内的所选星期重复出现。',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: _DateButton(
-                              key: PlanEditorKeys.startDateButton,
-                              label: '开始日期',
-                              date: _startDate,
-                              enabled: !_isSaving,
-                              onPressed: _pickStartDate,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: _DateButton(
-                              key: PlanEditorKeys.endDateButton,
-                              label: '截止日期',
-                              date: _endDate,
-                              enabled: !_isSaving,
-                              onPressed: _pickEndDate,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 18),
-                      Text(
-                        '练习日',
-                        style: Theme.of(context).textTheme.labelLarge,
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: _weekdayLabels.entries
-                            .map(
-                              (entry) => FilterChip(
-                                key: PlanEditorKeys.weekday(entry.key),
-                                label: Text('周${entry.value}'),
-                                selected: _repeatWeekdays.contains(entry.key),
-                                onSelected: _isSaving
-                                    ? null
-                                    : (selected) {
-                                        setState(() {
-                                          if (selected) {
-                                            _repeatWeekdays.add(entry.key);
-                                          } else {
-                                            _repeatWeekdays.remove(entry.key);
-                                          }
-                                          _showWeekdayError = false;
-                                        });
-                                      },
-                              ),
-                            )
-                            .toList(growable: false),
-                      ),
-                      if (_showWeekdayError) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          '请至少选择一个练习日',
-                          style: TextStyle(
-                            color: Theme.of(context).colorScheme.error,
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                _SectionCard(
-                  title: '练习提醒',
-                  description: '提醒按上方的练习日和计划有效期发送。',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SwitchListTile(
-                        key: PlanEditorKeys.reminderSwitch,
-                        contentPadding: EdgeInsets.zero,
-                        value: _reminderEnabled,
-                        onChanged: _isSaving
-                            ? null
-                            : (value) =>
-                                  setState(() => _reminderEnabled = value),
-                        secondary: const Icon(
-                          Icons.notifications_active_outlined,
-                        ),
-                        title: const Text('练习提醒'),
-                        subtitle: Text(
-                          _reminderEnabled ? '将在所选练习日按设备本地时间提醒' : '未开启',
-                        ),
-                      ),
-                      if (_reminderEnabled) ...[
-                        const SizedBox(height: 8),
-                        OutlinedButton.icon(
-                          key: PlanEditorKeys.reminderTimeButton,
-                          onPressed: _isSaving ? null : _pickReminderTime,
-                          style: OutlinedButton.styleFrom(
-                            alignment: AlignmentDirectional.centerStart,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 14,
-                            ),
-                          ),
-                          icon: const Icon(Icons.schedule_rounded),
-                          label: Text('提醒时间  ${_reminderTime.hhmm}'),
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 22),
-                FilledButton.icon(
-                  key: PlanEditorKeys.saveButton,
-                  onPressed: _isSaving ? null : _save,
-                  icon: _isSaving
-                      ? const SizedBox.square(
-                          dimension: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.check_rounded),
-                  label: Text(_isSaving ? '正在保存…' : '保存计划'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildSegmentSelector(
-    PracticeSource source,
-    AsyncValue<List<PracticeSegment>> segments,
-  ) {
-    return segments.when(
-      loading: () => const Padding(
-        padding: EdgeInsets.symmetric(vertical: 12),
-        child: LinearProgressIndicator(),
-      ),
-      error: (_, _) => Container(
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: Theme.of(context).colorScheme.errorContainer,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                _selectedSegmentId == null
-                    ? '片段读取失败；仍可将整曲加入计划。'
-                    : '所选片段暂时无法读取，请重试。',
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        StudioCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const StudioTitle('计划名称'),
+              const SizedBox(height: 10),
+              StudioField(
+                fieldKey: PlanEditorKeys.nameField,
+                controller: _nameController,
+                hint: '例如，一周指弹强化',
+                enabled: enabled,
               ),
-            ),
-            TextButton(
-              key: PlanEditorKeys.retrySegmentsButton,
-              onPressed: () =>
-                  ref.invalidate(practiceSegmentsProvider(source.id)),
-              child: const Text('重试'),
-            ),
-          ],
-        ),
-      ),
-      data: (items) {
-        final selectedSegmentExists =
-            _selectedSegmentId == null ||
-            items.any((segment) => segment.id == _selectedSegmentId);
-        final selectedValue = !selectedSegmentExists
-            ? null
-            : (_selectedSegmentId ?? _wholeSourceValue);
-        return KeyedSubtree(
-          key: ValueKey(
-            'plan_segment_selection-${source.id}-'
-            '${selectedValue ?? 'missing'}-${items.length}',
-          ),
-          child: DropdownButtonFormField<String>(
-            key: PlanEditorKeys.segmentDropdown,
-            initialValue: selectedValue,
-            isExpanded: true,
-            decoration: const InputDecoration(
-              labelText: '练习范围',
-              border: OutlineInputBorder(),
-            ),
-            items: [
-              DropdownMenuItem(
-                value: _wholeSourceValue,
-                child: Text(
-                  '整曲 · ${source.title}',
-                  maxLines: 1,
+              const SizedBox(height: 16),
+              const StudioTitle('练习内容'),
+              ListTile(
+                key: PlanEditorKeys.sourceDropdown,
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.library_music_outlined),
+                title: Text(
+                  media?.title ??
+                      (_selectedSourceId == null ? '从练习库选择曲目' : '原曲目已删除，请重新选择'),
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
+                  style: practiceText(15),
+                ),
+                subtitle: media == null
+                    ? null
+                    : Text(
+                        _platformLabel(media.platform),
+                        style: practiceText(12, color: Studio.quiet),
+                      ),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: !enabled ? null : () => _source(sources, media),
+              ),
+              if (media != null) ...[
+                const Divider(color: Studio.edge, height: 1),
+                ListTile(
+                  key: PlanEditorKeys.segmentDropdown,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.content_cut_rounded),
+                  title: Text(
+                    segment != null
+                        ? '${segment.title} · ${songRange(segment.start, segment.end)}'
+                        : missing
+                        ? segments?.isLoading == true
+                              ? '正在读取片段'
+                              : '片段不可用，请重新选择'
+                        : '整曲',
+                    style: practiceText(15),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: !enabled || segments?.isLoading == true
+                      ? null
+                      : () async {
+                          final selection = await pickPlanScope(
+                            context,
+                            ref,
+                            media,
+                            available,
+                            _selectedSegmentId,
+                          );
+                          if (mounted && selection != null) {
+                            setState(() => _selectedSegmentId = selection.id);
+                          }
+                        },
+                ),
+                if (segments?.hasError == true)
+                  PracticePill(
+                    '读取片段失败，点击重试',
+                    () => ref.invalidate(practiceSegmentsProvider(media.id)),
+                    key: PlanEditorKeys.retrySegmentsButton,
+                  ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        StudioCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const StudioTitle('每次练习目标'),
+              const SizedBox(height: 14),
+              PracticeTabs(
+                labels: const ['循环次数', '练习分钟'],
+                key: PlanEditorKeys.goalTypeControl,
+                index: loops ? 0 : 1,
+                height: 44,
+                accent: true,
+                onSelected: (i) => setState(
+                  () => _goalType = i == 0
+                      ? PracticeGoalType.loops
+                      : PracticeGoalType.duration,
                 ),
               ),
-              ...items.map(
-                (segment) => DropdownMenuItem(
-                  value: segment.id,
-                  child: Text(
-                    '${segment.title} · ${_formatRange(segment)}',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
+              const SizedBox(height: 14),
+              PlanNumberField(
+                controller: loops ? _loopsController : _minutesController,
+                unit: loops ? '次' : '分钟',
+                enabled: enabled,
+                fieldKey: loops
+                    ? PlanEditorKeys.loopGoalField
+                    : PlanEditorKeys.durationGoalField,
               ),
             ],
-            onChanged: _isSaving
-                ? null
-                : (value) => setState(() {
-                    _selectedSegmentId = value == _wholeSourceValue
-                        ? null
-                        : value;
-                  }),
-            validator: (_) =>
-                selectedSegmentExists ? null : '所选片段已不存在，请重新选择整曲或其他片段',
           ),
-        );
-      },
+        ),
+        const SizedBox(height: 12),
+        StudioCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const StudioTitle('练习日期与提醒'),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: _DateButton(
+                      key: PlanEditorKeys.startDateButton,
+                      label: '开始日期',
+                      date: _startDate,
+                      onPressed: () => _pickDate(true),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _DateButton(
+                      key: PlanEditorKeys.endDateButton,
+                      label: '截止日期',
+                      date: _endDate,
+                      onPressed: () => _pickDate(false),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 18),
+              PracticeDays(
+                days: _repeatWeekdays,
+                dayKey: PlanEditorKeys.weekday,
+                lime: !widget.isEditing,
+                update: (days) => setState(() => _repeatWeekdays = days),
+              ),
+              const Divider(color: Studio.edge, height: 24),
+              SwitchListTile(
+                key: PlanEditorKeys.reminderSwitch,
+                title: Text(
+                  '提醒练习',
+                  style: practiceText(16, weight: FontWeight.w700),
+                ),
+                contentPadding: EdgeInsets.zero,
+                subtitle: !_reminderEnabled
+                    ? Text('未开启', style: practiceText(13, color: Studio.quiet))
+                    : null,
+                value: _reminderEnabled,
+                activeTrackColor: Studio.lime,
+                activeThumbColor: Colors.white,
+                onChanged: !enabled
+                    ? null
+                    : (v) => setState(() => _reminderEnabled = v),
+              ),
+              if (_reminderEnabled)
+                PracticePill(
+                  '提醒时间  ${_reminderTime.hhmm}',
+                  _pickReminderTime,
+                  icon: Icons.schedule_rounded,
+                  key: PlanEditorKeys.reminderTimeButton,
+                  height: 46,
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 22),
+        StudioAction(
+          _isSaving
+              ? '正在保存…'
+              : widget.isEditing
+              ? '保存修改'
+              : '创建计划',
+          enabled ? () => _save(media != null, !missing) : null,
+          key: PlanEditorKeys.saveButton,
+        ),
+      ],
     );
   }
 
-  Future<void> _pickStartDate() async {
-    final selected = await showDatePicker(
-      context: context,
-      initialDate: _startDate.toLocalDateTime(),
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100, 12, 31),
-      helpText: '选择开始日期',
+  Future<void> _source(
+    List<PracticeSource> sources,
+    PracticeSource? current,
+  ) async {
+    final picked = await studioSheet<PracticeSource>(
+      context,
+      title: '选择练习曲目',
+      builder: (sheet) => ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(sheet).height * .6,
+        ),
+        child: ListView.builder(
+          itemCount: sources.length,
+          shrinkWrap: true,
+          itemBuilder: (context, i) {
+            final source = sources[i];
+            return ListTile(
+              selected: source.id == current?.id,
+              leading: const Icon(Icons.music_note_rounded),
+              title: Text(source.title),
+              subtitle: Text(_platformLabel(source.platform)),
+              trailing: source.id == current?.id
+                  ? const Icon(Icons.check_circle_rounded)
+                  : null,
+              onTap: () => Navigator.pop(sheet, source),
+            );
+          },
+        ),
+      ),
     );
-    if (selected == null || !mounted) return;
-    final date = CalendarDate.fromDateTime(selected);
+    if (!mounted || picked == null || picked.id == current?.id) return;
     setState(() {
-      _startDate = date;
-      if (_endDate < date) _endDate = date;
+      if (_nameController.text.trim().isEmpty ||
+          _nameController.text == current?.title) {
+        _nameController.text = picked.title.characters.take(120).toString();
+      }
+      _selectedSourceId = picked.id;
+      _selectedSegmentId = null;
     });
   }
 
-  Future<void> _pickEndDate() async {
-    final selected = await showDatePicker(
-      context: context,
-      initialDate: _endDate < _startDate
-          ? _startDate.toLocalDateTime()
-          : _endDate.toLocalDateTime(),
-      firstDate: _startDate.toLocalDateTime(),
-      lastDate: DateTime(2100, 12, 31),
-      helpText: '选择截止日期',
+  Future<void> _pickDate(bool start) async {
+    final value = await pickPlanDate(
+      context,
+      title: start ? '选择开始日期' : '选择截止日期',
+      date: start ? _startDate : _endDate,
+      minimum: start ? null : _startDate,
     );
-    if (selected == null || !mounted) return;
-    setState(() => _endDate = CalendarDate.fromDateTime(selected));
+    if (!mounted || value == null) return;
+    setState(() {
+      if (start) {
+        _startDate = value;
+        if (_endDate < value) _endDate = value;
+      } else {
+        _endDate = value;
+      }
+    });
   }
 
   Future<void> _pickReminderTime() async {
-    final selected = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(
-        hour: _reminderTime.hour,
-        minute: _reminderTime.minute,
-      ),
-      helpText: '选择练习提醒时间',
-    );
-    if (selected == null || !mounted) return;
-    setState(() {
-      _reminderTime = ReminderTime(
-        hour: selected.hour,
-        minute: selected.minute,
-      );
-    });
+    final selected = await pickStudioTime(context, _reminderTime);
+    if (mounted && selected != null) setState(() => _reminderTime = selected);
   }
 
-  Future<void> _save() async {
+  Future<void> _save(bool validSource, bool validRange) async {
     if (_isSaving) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    final formIsValid = _formKey.currentState?.validate() ?? false;
-    final weekdaysAreValid = _repeatWeekdays.isNotEmpty;
-    if (!weekdaysAreValid) {
-      setState(() => _showWeekdayError = true);
+    if (!validSource) return _showMessage('请选择练习曲目');
+    if (!validRange) return _showMessage('请选择有效的练习范围');
+    if (_nameController.text.trim().isEmpty) return _showMessage('请输入计划名称');
+    if (_repeatWeekdays.isEmpty) return _showMessage('请至少选择一天');
+    if (!_repeatWeekdays.any(
+      (day) =>
+          _startDate.addDays((day - _startDate.weekday + 7) % 7) <= _endDate,
+    )) {
+      return _showMessage('所选日期范围内没有练习日，请调整重复日期');
     }
-    if (!formIsValid || !weekdaysAreValid) return;
+    final loops = _goalType == PracticeGoalType.loops;
+    final number =
+        int.tryParse(loops ? _loopsController.text : _minutesController.text) ??
+        0;
+    if (number < 1) return _showMessage('请输入大于 0 的${loops ? '循环次数' : '分钟数'}');
+    if (!loops && number > 1440) return _showMessage('每天的练习目标不能超过 1440 分钟');
 
     final sourceId = _selectedSourceId;
     if (sourceId == null) return;
@@ -719,9 +552,14 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
       ref.invalidate(practicePlanByIdProvider(saved.id));
       ref.invalidate(practicePlansProvider);
       if (reminderTime != null) {
-        final status = await ref
-            .read(practiceReminderGatewayProvider)
-            .requestPermission();
+        ReminderPermissionStatus status;
+        try {
+          status = await ref
+              .read(practiceReminderGatewayProvider)
+              .requestPermission();
+        } on Object {
+          status = ReminderPermissionStatus.unavailable;
+        }
         if (!mounted) return;
         final message = switch (status) {
           ReminderPermissionStatus.granted =>
@@ -747,9 +585,15 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
           );
         }
       }
-      if (context.canPop()) {
-        context.pop();
-      } else {
+      if (widget.fromImport) {
+        setState(() => _ready = saved);
+      } else if (GoRouter.maybeOf(context)?.canPop() == true) {
+        if (widget.preset != null) {
+          context.pop(true);
+        } else {
+          context.pop();
+        }
+      } else if (GoRouter.maybeOf(context) != null) {
         context.go('/plans');
       }
     } on FormatException catch (error) {
@@ -761,18 +605,6 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
     }
   }
 
-  String? _validatePositiveInteger(
-    String? value, {
-    required String emptyMessage,
-    required String invalidMessage,
-  }) {
-    final text = value?.trim() ?? '';
-    if (text.isEmpty) return emptyMessage;
-    final number = int.tryParse(text);
-    if (number == null || number <= 0) return invalidMessage;
-    return null;
-  }
-
   void _showMessage(String message, {SnackBarAction? action}) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -781,59 +613,48 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
 }
 
 class _EditorScaffold extends StatelessWidget {
-  const _EditorScaffold({required this.title, required this.child, super.key});
-
-  final String title;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      key: key,
-      appBar: AppBar(title: Text(title)),
-      body: SafeArea(child: child),
-    );
-  }
-}
-
-class _SectionCard extends StatelessWidget {
-  const _SectionCard({
+  const _EditorScaffold({
     required this.title,
     required this.child,
-    this.description,
+    this.editing = true,
+    this.busy = false,
+    super.key,
   });
-
   final String title;
-  final String? description;
   final Widget child;
-
+  final bool editing, busy;
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              title,
-              style: Theme.of(context).textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w800),
-            ),
-            if (description case final value?) ...[
-              const SizedBox(height: 5),
-              Text(
-                value,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  height: 1.4,
-                ),
+    void back() {
+      if (Navigator.of(context).canPop()) {
+        Navigator.of(context).maybePop();
+      } else {
+        GoRouter.maybeOf(context)?.go('/plans');
+      }
+    }
+
+    return PopScope(
+      canPop: !busy,
+      child: PracticePage(
+        scene: editing ? PracticeScene.plans : PracticeScene.creation,
+        darkHeader: editing,
+        child: AbsorbPointer(
+          absorbing: busy,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PracticeHeading(
+                title,
+                dark: editing,
+                onBack: back,
+                trailing: [
+                  RoundAction(Icons.close_rounded, '取消编辑', back, dark: editing),
+                ],
               ),
+              const SizedBox(height: 18),
+              child,
             ],
-            const SizedBox(height: 14),
-            child,
-          ],
+          ),
         ),
       ),
     );
@@ -844,39 +665,41 @@ class _DateButton extends StatelessWidget {
   const _DateButton({
     required this.label,
     required this.date,
-    required this.enabled,
     required this.onPressed,
     super.key,
   });
-
   final String label;
   final CalendarDate date;
-  final bool enabled;
   final VoidCallback onPressed;
-
   @override
-  Widget build(BuildContext context) {
-    return OutlinedButton(
-      key: key,
-      onPressed: enabled ? onPressed : null,
-      style: OutlinedButton.styleFrom(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        alignment: AlignmentDirectional.centerStart,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label, style: Theme.of(context).textTheme.labelSmall),
-          const SizedBox(height: 3),
-          Text(
-            '${date.year}年${date.month}月${date.day}日',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
+  Widget build(BuildContext context) => PracticeSurface(
+    radius: 15,
+    padding: const EdgeInsets.all(12),
+    borderColor: Studio.edge,
+    color: const Color(0x55060410),
+    onTap: onPressed,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(label, style: practiceText(13, color: Studio.quiet)),
+            ),
+            const Icon(Icons.date_range_rounded, size: 16),
+          ],
+        ),
+        const SizedBox(height: 7),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            date.toString(),
+            style: practiceText(15, weight: FontWeight.w700),
           ),
-        ],
-      ),
-    );
-  }
+        ),
+      ],
+    ),
+  );
 }
 
 class _EmptyLibraryView extends StatelessWidget {
@@ -913,40 +736,17 @@ class _MessageView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(28),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 440),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                icon,
-                size: 54,
-                color: Theme.of(context).colorScheme.outline,
-              ),
-              const SizedBox(height: 16),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleLarge
-                    ?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  height: 1.45,
-                ),
-              ),
-              const SizedBox(height: 20),
-              action,
-            ],
-          ),
-        ),
+    return StudioCard(
+      child: Column(
+        children: [
+          Icon(icon, color: PracticeColors.pale, size: 48),
+          const SizedBox(height: 14),
+          Text(title, style: practiceText(17, weight: FontWeight.w700)),
+          const SizedBox(height: 8),
+          Text(message, style: practiceText(14, color: Studio.quiet)),
+          const SizedBox(height: 18),
+          action,
+        ],
       ),
     );
   }
@@ -962,15 +762,4 @@ String _platformLabel(SourcePlatform platform) {
     SourcePlatform.xiaohongshu => '小红书',
     SourcePlatform.genericWeb => '网页',
   };
-}
-
-String _formatRange(PracticeSegment segment) {
-  return '${_formatDuration(segment.start)}–${_formatDuration(segment.end)}';
-}
-
-String _formatDuration(Duration value) {
-  final totalSeconds = value.inSeconds;
-  final minutes = totalSeconds ~/ 60;
-  final seconds = totalSeconds % 60;
-  return '$minutes:${seconds.toString().padLeft(2, '0')}';
 }

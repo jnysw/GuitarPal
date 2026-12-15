@@ -57,9 +57,27 @@ class PracticeAudioRecordingPlugin(
             "requestPermission" -> requestPermission(result)
             "openAppSettings" -> openAppSettings(result)
             "start" -> start(call.argument<String>("recordingId"), result)
-            "startPerformance" -> start(call.argument<String>("recordingId"), result, true)
+            // Both the stage and standalone plan recorder keep the AAC file
+            // on backgrounding. Ordinary practice recording is unchanged.
+            "startOutcome", "startPerformance" -> start(call.argument<String>("recordingId"), result, true)
             "performanceEnvironment" -> result.success(environment())
-            "recoverPerformance" -> {
+            "captureLevel" -> {
+                val peak = runCatching { activeRecording?.recorder?.maxAmplitude }.getOrNull()
+                result.success(peak?.let { (it / 32767.0).coerceIn(0.0, 1.0) })
+            }
+            "pauseOutcome" -> {
+                val current = activeRecording
+                if (current == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+                    result.error("unsupported_pause", "当前录音不支持暂停", null)
+                } else {
+                    try {
+                        if (call.argument<Boolean>("paused") == true) current.recorder.pause()
+                        else current.recorder.resume()
+                        result.success(null)
+                    } catch (e: Exception) { result.error("recording_pause_failed", e.message, null) }
+                }
+            }
+            "recoverOutcome", "recoverPerformance" -> {
                 try { result.success(recordingInfo(call.argument<String>("recordingId"))) }
                 catch (e: Throwable) { result.error("recording_not_found", e.message, null) }
             }

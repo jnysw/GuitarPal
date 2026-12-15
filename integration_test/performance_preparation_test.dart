@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -292,6 +293,13 @@ void main() {
               .isNotEmpty,
         );
         await capturePracticeScreen(tester, 'stage-ready');
+        if (const bool.fromEnvironment('PRACTICE_UI_QA')) {
+          await _tap(tester, find.byKey(const Key('performance_mix')));
+          await tester.pumpAndSettle();
+          await capturePracticeScreen(tester, 'stage-mix');
+          await tester.binding.handlePopRoute();
+          await tester.pumpAndSettle();
+        }
         final snapshot = await player.snapshot();
         expect(snapshot['isLoaded'], isTrue);
         expect(snapshot['isPlaying'], isFalse);
@@ -343,6 +351,34 @@ void main() {
         );
         expect((await player.snapshot())['isPlaying'], isFalse);
         await capturePracticeScreen(tester, 'stage-band');
+        if (Platform.isAndroid &&
+            const bool.fromEnvironment('PRACTICE_UI_QA')) {
+          try {
+            await SystemChrome.setPreferredOrientations(const [
+              DeviceOrientation.landscapeLeft,
+            ]);
+            await _until(
+              tester,
+              () => tester.view.physicalSize.aspectRatio > 1,
+            );
+            await capturePracticeScreen(tester, 'stage-landscape');
+            expect(
+              find.byKey(const Key('stage_play')).hitTestable(),
+              findsOneWidget,
+            );
+            expect(find.byType(StageSpeaker), findsNWidgets(2));
+          } finally {
+            await SystemChrome.setPreferredOrientations(const [
+              DeviceOrientation.portraitUp,
+            ]);
+            await _until(
+              tester,
+              () => tester.view.physicalSize.aspectRatio < 1,
+            );
+            await tester.pump(const Duration(milliseconds: 450));
+            await SystemChrome.setPreferredOrientations(const []);
+          }
+        }
         expect(find.byType(PerformanceCharacterSlot), findsOneWidget);
         expect(find.byType(ScrollingChordLane), findsOneWidget);
         expect(find.byType(StageSpeaker), findsNWidgets(2));
@@ -382,6 +418,7 @@ void main() {
           greaterThan(.01),
         );
         expect(find.textContaining('音响跟随伴奏'), findsOneWidget);
+        await capturePracticeScreen(tester, 'stage-playing');
         if (const bool.fromEnvironment('CAPTURE_STAGE_QA')) {
           debugPrint('STAGE_QA_READY');
           await Future<void>.delayed(const Duration(seconds: 10));

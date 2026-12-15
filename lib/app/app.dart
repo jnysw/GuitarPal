@@ -18,7 +18,7 @@ class GuitarPalApp extends ConsumerWidget {
     final settings =
         ref.watch(appSettingsProvider).asData?.value ?? AppSettings.defaults;
     return MaterialApp.router(
-      title: 'GuitarPal',
+      title: 'MelPal',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,

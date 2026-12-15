@@ -1,313 +1,109 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/navigation/practice_dock.dart';
+import '../../app/practice_design/studio.dart';
 import 'account_profile_editor.dart';
 import 'account_providers.dart';
+import 'data/device_profile.dart';
 import 'domain/account_session.dart';
-import 'domain/practice_insights.dart';
 import 'practice_insights_providers.dart';
+import 'profile_support.dart';
 import 'widgets/account_avatar.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
-
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = Theme.of(context).colorScheme;
-    final insights = ref.watch(practiceInsightsProvider);
-    final accountSession = ref.watch(accountSessionProvider).asData?.value;
-    final authConfigured = ref
+    const showAlgorithmService = kDebugMode;
+    final session = ref.watch(accountSessionProvider).asData?.value;
+    final authAvailable = ref
         .watch(authRepositoryProvider)
         .availableMethods
         .isNotEmpty;
-    return Scaffold(
-      appBar: AppBar(title: const Text('个人中心')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  _LocalProfileCard(
-                    session: accountSession,
-                    authConfigured: authConfigured,
-                    onOpenAccount: () => context.push('/profile/account'),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    '训练反馈',
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 10),
-                  insights.when(
-                    loading: () => const Card(
-                      margin: EdgeInsets.zero,
-                      child: Padding(
-                        padding: EdgeInsets.all(20),
-                        child: LinearProgressIndicator(),
-                      ),
-                    ),
-                    error: (_, _) => Card(
-                      margin: EdgeInsets.zero,
-                      child: Padding(
-                        padding: const EdgeInsets.all(18),
-                        child: Text(
-                          '训练反馈暂时无法读取，请稍后重试。',
-                          style: TextStyle(color: colors.error),
-                        ),
-                      ),
-                    ),
-                    data: (value) => _FeedbackEntry(
-                      insights: value,
-                      onTap: () => context.push('/profile/insights'),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    '数据与应用',
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 10),
-                  Card(
-                    margin: EdgeInsets.zero,
-                    child: Column(
-                      children: [
-                        const _StatusTile(
-                          icon: Icons.shield_outlined,
-                          title: '本地数据与隐私',
-                          subtitle: '练习数据默认保存在本机，实验分析需确认上传',
-                          status: '已启用',
-                          available: true,
-                        ),
-                        const Divider(height: 1, indent: 64),
-                        if (kDebugMode)
-                          _StatusTile(
-                            key: const Key('profile_algorithm_access'),
-                            icon: Icons.graphic_eq,
-                            title: '算法服务',
-                            subtitle: '检查和弦分析与分轨连接',
-                            status: '内测',
-                            available: true,
-                            onTap: () => context.push('/profile/algorithm'),
-                          ),
-                        if (kDebugMode) const Divider(height: 1, indent: 64),
-                        _StatusTile(
-                          key: const Key('profile_reminders_entry'),
-                          icon: Icons.notifications_none_rounded,
-                          title: '练习提醒',
-                          subtitle: '集中开启、关闭或修改所有计划的提醒时间',
-                          status: '管理',
-                          available: true,
-                          onTap: () => context.push('/plans/reminders'),
-                        ),
-                        const Divider(height: 1, indent: 64),
-                        _StatusTile(
-                          key: const Key('profile_account_entry'),
-                          icon: Icons.person_outline_rounded,
-                          title: '账号与同步',
-                          subtitle: authConfigured
-                              ? '登录方式、个人资料和同步设置'
-                              : '了解登录、跨设备同步与录音隐私方案',
-                          status: _accountStatusLabel(
-                            accountSession,
-                            authConfigured,
-                          ),
-                          available: authConfigured,
-                          onTap: () => context.push('/profile/account'),
-                        ),
-                        const Divider(height: 1, indent: 64),
-                        _StatusTile(
-                          icon: Icons.tune_rounded,
-                          title: '应用设置',
-                          subtitle: '主题模式与默认练习倍速',
-                          status: '可设置',
-                          available: true,
-                          onTap: () => context.push('/profile/settings'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    '帮助',
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 10),
-                  const Card(
-                    margin: EdgeInsets.zero,
-                    child: Column(
-                      children: [
-                        _StatusTile(
-                          icon: Icons.support_agent_rounded,
-                          title: '支持',
-                          subtitle: '帮助中心尚未接入',
-                          status: '未接入',
-                        ),
-                        Divider(height: 1, indent: 64),
-                        _StatusTile(
-                          icon: Icons.feedback_outlined,
-                          title: '问题反馈',
-                          subtitle: '反馈渠道尚未开放',
-                          status: '未接入',
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LocalProfileCard extends ConsumerWidget {
-  const _LocalProfileCard({
-    required this.session,
-    required this.authConfigured,
-    required this.onOpenAccount,
-  });
-
-  final AccountSession? session;
-  final bool authConfigured;
-  final VoidCallback onOpenAccount;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = Theme.of(context).colorScheme;
-    final isSignedIn = session?.status == AccountSessionStatus.signedIn;
-    final userId =
-        isSignedIn && ref.watch(accountProfileRepositoryProvider) != null
+    final online = session?.isSignedIn == true;
+    final id = online && ref.watch(accountProfileRepositoryProvider) != null
         ? session!.userId
         : null;
-    final profile = userId == null
+    final account = id == null
         ? null
-        : ref.watch(accountProfileProvider(userId)).asData?.value;
-    final handle = profile?.handle;
-    final isAuthenticating =
-        session?.status == AccountSessionStatus.authenticating;
-    final title = isSignedIn
-        ? session!.displayName ?? '我的账号'
-        : isAuthenticating
-        ? '正在安全登录'
+        : ref.watch(accountProfileProvider(id)).asData?.value;
+    final local = online
+        ? null
+        : ref.watch(deviceProfileProvider).asData?.value;
+    final insights = ref.watch(practiceInsightsProvider);
+    final stats = insights.asData?.value;
+    final name = online
+        ? session!.displayName ?? account?.handle ?? '我的账号'
+        : local?.nickname ?? const DeviceProfile().nickname;
+    final status = session?.status == AccountSessionStatus.authenticating
+        ? '正在登录'
+        : online
+        ? account?.handle == null
+              ? '已登录'
+              : '@${account!.handle}'
+        : authAvailable
+        ? '登录或注册'
         : '本地练习空间';
-    final subtitle = isSignedIn
-        ? (handle == null ? session!.email ?? '已登录' : '@$handle')
-        : isAuthenticating
-        ? '完成邮件或浏览器授权后会自动返回 GuitarPal。'
-        : authConfigured
-        ? '无需登录也可练习；登录后可逐步启用跨设备同步。'
-        : '无需登录，练习内容、计划和记录保存在本机。';
-    return Card(
-      margin: EdgeInsets.zero,
-      color: colors.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                if (isSignedIn)
-                  AccountAvatar(path: profile?.avatarPath)
-                else
-                  CircleAvatar(
-                    radius: 30,
-                    backgroundColor: colors.primary,
-                    foregroundColor: colors.onPrimary,
-                    child: const Icon(Icons.music_note_rounded, size: 30),
+
+    void accountPage() => context.push('/profile/account');
+    void edit() {
+      if (id != null) {
+        openAccountProfileEditor(context, ref, id);
+      } else if (online) {
+        accountPage();
+      } else {
+        context.push('/profile/edit');
+      }
+    }
+
+    final minutes = stats?.totalActiveDuration.inMinutes ?? 0;
+    // Local encouragement, derived from real practice time. No artificial
+    // points or account data are sent to the server.
+    int level = 1, goal = 100;
+    while (minutes >= goal) {
+      level++;
+      goal *= 2;
+    }
+    return StudioRoot(
+      path: '/profile',
+      light: true,
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PracticeHeading(
+            '个人中心',
+            leading: false,
+            titleAction: () => showMainDestinations(context, '/profile'),
+            trailing: [
+              RoundAction(
+                Icons.person_outline_rounded,
+                '账号与同步',
+                accountPage,
+                key: const Key('profile_account_header_button'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          Row(
+            children: [
+              GestureDetector(
+                onTap: edit,
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: Colors.white24,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Studio.edge),
                   ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: Theme.of(context).textTheme.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w800),
-                      ),
-                      const SizedBox(height: 5),
-                      Text(
-                        subtitle,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: colors.onPrimaryContainer,
-                          height: 1.4,
-                        ),
-                      ),
-                    ],
+                  child: AccountAvatar(
+                    radius: 32,
+                    path: account?.avatarPath,
+                    preview: local?.avatar,
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            OutlinedButton.icon(
-              key: const Key('profile_account_header_button'),
-              onPressed: userId == null
-                  ? onOpenAccount
-                  : () => openAccountProfileEditor(context, ref, userId),
-              icon: Icon(
-                userId == null ? Icons.cloud_outlined : Icons.edit_outlined,
-              ),
-              label: Text(
-                userId != null
-                    ? '编辑资料'
-                    : isSignedIn
-                    ? '管理账号与同步'
-                    : authConfigured
-                    ? '登录或管理同步'
-                    : '了解账号与同步',
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-String _accountStatusLabel(AccountSession? session, bool authConfigured) {
-  return switch (session?.status) {
-    AccountSessionStatus.authenticating => '登录中',
-    AccountSessionStatus.signedIn => '已登录',
-    AccountSessionStatus.expired => '需重登',
-    AccountSessionStatus.local || null => authConfigured ? '可登录' : '规划中',
-  };
-}
-
-class _FeedbackEntry extends StatelessWidget {
-  const _FeedbackEntry({required this.insights, required this.onTap});
-
-  final PracticeInsights insights;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Card(
-      key: const Key('profile_insights_entry'),
-      margin: EdgeInsets.zero,
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(18),
-          child: Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: colors.secondaryContainer,
-                foregroundColor: colors.onSecondaryContainer,
-                child: const Icon(Icons.insights_rounded),
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -315,114 +111,257 @@ class _FeedbackEntry extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      '查看完整练习反馈',
-                      style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w800),
+                      name,
+                      style: practiceText(20, weight: FontWeight.w800),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 5),
                     Text(
-                      '累计 ${_formatDuration(insights.totalActiveDuration)} · '
-                      '${insights.sessionCount} 次 · '
-                      '连续 ${insights.currentStreakDays} 天',
-                      style: Theme.of(context).textTheme.bodySmall
-                          ?.copyWith(color: colors.onSurfaceVariant),
+                      stats == null
+                          ? '我的练习空间'
+                          : '已陪伴 ${stats.activeDayCount} 天',
+                      style: practiceText(13, color: const Color(0xffeeebff)),
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
+              const SizedBox(width: 8),
+              PracticePill(
+                '编辑',
+                edit,
+                icon: Icons.edit_outlined,
+                key: const Key('profile_edit'),
+                color: PracticeColors.paper,
+                foreground: PracticeColors.ink,
+                padding: 12,
+                height: 40,
+              ),
             ],
           ),
-        ),
+          const SizedBox(height: 14),
+          StudioCard(
+            color: const Color(0x63201853),
+            radius: 17,
+            padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 14),
+            onTap: () => context.push('/profile/insights'),
+            key: const Key('profile_insights_entry'),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  runSpacing: 6,
+                  spacing: 8,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Lv.$level',
+                          style: practiceText(
+                            16,
+                            color: Studio.lime,
+                            weight: FontWeight.w800,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Flexible(child: Text('训练反馈', style: practiceText(13))),
+                      ],
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            stats == null ? '—' : '$minutes / $goal 分钟',
+                            style: practiceText(13),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.chevron_right_rounded,
+                          color: Colors.white,
+                          size: 17,
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 9),
+                LinearProgressIndicator(
+                  value: minutes / goal,
+                  minHeight: 6,
+                  backgroundColor: Colors.white24,
+                  color: Studio.lime,
+                  borderRadius: BorderRadius.circular(9),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 18),
+          _Group('练习偏好', [
+            _Destination(
+              Icons.notifications_none_rounded,
+              '提醒设置',
+              () => context.push('/plans/reminders'),
+              key: const Key('profile_reminders_entry'),
+            ),
+            _Destination(
+              Icons.tune_rounded,
+              '应用设置',
+              () => context.push('/profile/settings'),
+            ),
+          ]),
+          _Group('认识 MelPal', [
+            _Destination(
+              Icons.auto_awesome_outlined,
+              '功能介绍',
+              () => context.push('/profile/guide'),
+            ),
+            _Destination(
+              Icons.history_rounded,
+              '更新日志',
+              () => context.push('/profile/changes'),
+            ),
+          ]),
+          _Group('帮助与支持', [
+            _Destination(
+              Icons.feedback_outlined,
+              '问题反馈',
+              () => context.push('/profile/feedback'),
+            ),
+            _Destination(
+              Icons.ios_share_rounded,
+              '分享给好友',
+              () => shareApp(context, ref),
+            ),
+            if (ratingUrl != null)
+              _Destination(
+                Icons.star_outline_rounded,
+                '为 MelPal 评分',
+                () => openRating(context),
+              ),
+          ]),
+          _Group('数据与隐私', [
+            _Destination(
+              Icons.manage_accounts_outlined,
+              '账号与同步',
+              accountPage,
+              summary: status,
+              key: const Key('profile_account_entry'),
+            ),
+            _Destination(
+              Icons.shield_outlined,
+              '本地数据与隐私',
+              () => context.push('/profile/privacy'),
+            ),
+            if (showAlgorithmService)
+              _Destination(
+                Icons.graphic_eq_rounded,
+                '算法服务',
+                () => context.push('/profile/algorithm'),
+                summary: '内测',
+                key: const Key('profile_algorithm_access'),
+              ),
+          ]),
+        ],
       ),
     );
   }
 }
 
-class _StatusTile extends StatelessWidget {
-  const _StatusTile({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.status,
-    this.available = false,
-    this.onTap,
+class _Group extends StatelessWidget {
+  const _Group(this.label, this.items);
+  final String label;
+  final List<Widget> items;
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(bottom: 14),
+    child: StudioCard(
+      light: true,
+      padding: const EdgeInsets.fromLTRB(4, 14, 4, 5),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+            child: Text(
+              label,
+              style: practiceText(
+                14,
+                color: Studio.muted,
+                weight: FontWeight.w600,
+              ),
+            ),
+          ),
+          for (final (i, item) in items.indexed) ...[
+            if (i > 0)
+              const Divider(
+                height: 1,
+                indent: 46,
+                endIndent: 12,
+                color: Studio.lightEdge,
+              ),
+            item,
+          ],
+        ],
+      ),
+    ),
+  );
+}
+
+class _Destination extends StatelessWidget {
+  const _Destination(
+    this.icon,
+    this.title,
+    this.tap, {
+    this.summary,
     super.key,
   });
-
   final IconData icon;
   final String title;
-  final String subtitle;
-  final String status;
-  final bool available;
-  final VoidCallback? onTap;
-
+  final String? summary;
+  final VoidCallback tap;
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return InkWell(
-      onTap: onTap,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 13, 8, 13),
-        child: Row(
-          children: [
-            Icon(icon, color: colors.onSurfaceVariant),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: Theme.of(context).textTheme.titleSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    subtitle,
-                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      height: 1.35,
-                    ),
-                  ),
-                ],
+  Widget build(BuildContext context) => InkWell(
+    borderRadius: BorderRadius.circular(13),
+    onTap: tap,
+    splashColor: const Color(0x1c7054ca),
+    highlightColor: const Color(0x18aa91ff),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      child: Row(
+        children: [
+          Icon(icon, color: PracticeColors.ink, size: 21),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              title,
+              style: practiceText(
+                16,
+                color: PracticeColors.ink,
+                weight: FontWeight.w600,
               ),
             ),
-            const SizedBox(width: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(
-                color: available
-                    ? colors.primaryContainer
-                    : colors.surfaceContainerHighest,
-                borderRadius: BorderRadius.circular(99),
-              ),
+          ),
+          if (summary != null)
+            Flexible(
               child: Text(
-                status,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: available
-                      ? colors.onPrimaryContainer
-                      : colors.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                ),
+                summary!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: practiceText(13, color: Studio.muted),
               ),
             ),
-            if (onTap != null) ...[
-              const SizedBox(width: 2),
-              Icon(Icons.chevron_right_rounded, color: colors.onSurfaceVariant),
-            ],
-          ],
-        ),
+          const SizedBox(width: 5),
+          const Icon(
+            Icons.chevron_right_rounded,
+            color: Studio.muted,
+            size: 21,
+          ),
+        ],
       ),
-    );
-  }
-}
-
-String _formatDuration(Duration duration) {
-  if (duration <= Duration.zero) return '0 分钟';
-  if (duration.inMinutes == 0) return '${duration.inSeconds} 秒';
-  final hours = duration.inHours;
-  final minutes = duration.inMinutes.remainder(60);
-  if (hours == 0) return '$minutes 分钟';
-  return minutes == 0 ? '$hours 小时' : '$hours 小时 $minutes 分钟';
+    ),
+  );
 }

@@ -81,6 +81,19 @@ abstract final class PracticeColors {
   }
 }
 
+/// Navigator overlays are built above a page's theme. Keep practice prompts
+/// on the same palette even when the global theme is set to light.
+Future<T?> showPracticeDialog<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+}) => showDialog<T>(
+  context: context,
+  builder: (context) => Theme(
+    data: PracticeColors.theme(context),
+    child: Builder(builder: builder),
+  ),
+);
+
 TextStyle practiceText(
   double size, {
   Color color = PracticeColors.paper,
@@ -355,6 +368,23 @@ class PracticePage extends StatelessWidget {
                     ),
                   ),
                 ),
+                if (pad.top > 0 &&
+                    (scene == PracticeScene.creation ||
+                        scene == PracticeScene.plans ||
+                        scene == PracticeScene.profile))
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    height: pad.top,
+                    child: IgnorePointer(
+                      child: ColoredBox(
+                        color: darkHeader
+                            ? const Color(0xff0e0e16)
+                            : const Color(0xfffbfbfd),
+                      ),
+                    ),
+                  ),
                 ?floating,
               ],
             ),

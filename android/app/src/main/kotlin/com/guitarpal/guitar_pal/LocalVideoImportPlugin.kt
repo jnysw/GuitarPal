@@ -1,6 +1,7 @@
 package com.guitarpal.guitar_pal
 
 import android.app.Activity
+import android.graphics.Bitmap
 import android.content.Intent
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -11,7 +12,11 @@ import android.webkit.MimeTypeMap
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 class LocalVideoImportPlugin(
@@ -61,8 +66,20 @@ class LocalVideoImportPlugin(
         Thread {
             var draftFile: File? = null
             try {
-                val displayName = queryDisplayName(uri) ?: "本地视频.mp4"
-                val extension = safeExtension(displayName, uri)
+                val original = queryDisplayName(uri).orEmpty().trim()
+                val extension = safeExtension(original, uri)
+                // Android's photo picker can return the private row ID as
+                // the filename. Keep actual filenames, including numeric
+                // names from the file picker, without asking for more access.
+                val pickerId = uri.authority == MediaStore.AUTHORITY &&
+                    uri.pathSegments.firstOrNull()?.startsWith("picker") == true &&
+                    original.substringBeforeLast('.').let {
+                        it == uri.lastPathSegment && it.toLongOrNull() != null
+                    }
+                val displayName = if (original.isBlank() || pickerId) {
+                    val stamp = SimpleDateFormat("MM-dd HH:mm", Locale.CHINA).format(Date())
+                    "本地练习 $stamp.$extension"
+                } else original
                 val directory = draftDirectory().apply { mkdirs() }
                 val targetFile = File(directory, "${UUID.randomUUID()}.$extension")
                 draftFile = targetFile
@@ -74,7 +91,7 @@ class LocalVideoImportPlugin(
                 if (targetFile.length() <= 0L) {
                     throw IllegalStateException("所选视频是空文件")
                 }
-                val info = readVideoInfo(targetFile, displayName)
+                val info = readVideoInfo(targetFile, displayName, preview = true)
                 activity.runOnUiThread { result.success(info) }
             } catch (error: Throwable) {
                 draftFile?.delete()
@@ -248,7 +265,12 @@ class LocalVideoImportPlugin(
             ?: "mp4"
     }
 
-    private fun readVideoInfo(file: File, displayName: String): Map<String, Any> {
+    private fun readVideoInfo(
+        file: File,
+        displayName: String,
+        preview: Boolean = false,
+    ): Map<String, Any> {
+        var poster: ByteArray? = null
         val retriever = MediaMetadataRetriever()
         var duration = 0L
         var width = 0
@@ -264,17 +286,35 @@ class LocalVideoImportPlugin(
             height = retriever
                 .extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
                 ?.toIntOrNull() ?: 0
+            // Decode one small keyframe on the picker worker. Failure to
+            // provide a thumbnail must not make a playable import fail.
+            if (preview && Build.VERSION.SDK_INT >= 27) {
+                poster = runCatching {
+                    val bitmap = retriever.getScaledFrameAtTime(
+                        minOf(1_000L, duration / 4) * 1_000L,
+                        MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 600, 600,
+                    ) ?: return@runCatching null
+                    try {
+                        val bytes = ByteArrayOutputStream()
+                        if (bitmap.compress(Bitmap.CompressFormat.JPEG, 80, bytes)) {
+                            bytes.toByteArray()
+                        } else null
+                    } finally {
+                        bitmap.recycle()
+                    }
+                }.getOrNull()
+            }
         } finally {
             retriever.release()
         }
-        return mapOf(
+        return mutableMapOf<String, Any>(
             "path" to file.absolutePath,
             "displayName" to displayName,
             "sizeBytes" to file.length(),
             "durationMilliseconds" to duration,
             "width" to width,
             "height" to height,
-        )
+        ).apply { poster?.let { put("previewJpeg", it) } }
     }
 
     private fun isInside(file: File, root: File): Boolean {

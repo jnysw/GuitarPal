@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 /// Colour fields from the practice handoff. All coordinates are relative to
 /// the painted area, so the artwork adapts without stretching any controls.
 enum PracticeScene {
+  plans,
+  profile,
+  creation,
   library,
   detail,
   shelves,
@@ -116,6 +119,54 @@ class _Fog extends CustomPainter {
     }
 
     switch (scene) {
+      case PracticeScene.plans:
+        wash(
+          const [
+            0x0c0d13,
+            0x161620,
+            0x282053,
+            0x5a41cd,
+            0x8b79ec,
+            0xd6ceff,
+            0xf4f1ff,
+          ],
+          const [0, .22, .43, .6, .73, .9, 1],
+        );
+        glow(.14, .61, .84, .26, 0x6941ff, .46);
+        glow(.92, .86, .85, .22, 0xf1ecff, .40);
+      case PracticeScene.profile:
+        final height = h.clamp(650.0, 920.0);
+        wash(
+          const [
+            0x101018,
+            0x211840,
+            0x5237c7,
+            0x8975ec,
+            0xded7ff,
+            0xf6f5fc,
+            0xfdfdfd,
+          ],
+          const [0, .12, .23, .31, .41, .55, .86],
+          end: Offset(w / 2, height),
+        );
+        glow(.04, .36 * height / h, .75, .18 * height / h, 0xfafaff, .72);
+      case PracticeScene.creation:
+        final height = h.clamp(700.0, 920.0);
+        wash(
+          const [
+            0xfcfcfc,
+            0xf5f3fe,
+            0xdcd5ff,
+            0x806aec,
+            0x533bcb,
+            0x26155d,
+            0x141121,
+            0x08080b,
+          ],
+          const [0, .12, .19, .29, .37, .51, .61, .82],
+          end: Offset(w / 2, height),
+        );
+        glow(.9, .76 * height / h, .9, .29 * height / h, 0xca814a, .19);
       case PracticeScene.library:
       case PracticeScene.detail:
       case PracticeScene.shelves:

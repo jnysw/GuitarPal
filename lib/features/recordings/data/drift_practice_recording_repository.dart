@@ -56,10 +56,16 @@ class DriftPracticeRecordingRepository
       _write(recording, kind: recording.kind.name);
 
   @override
-  Stream<domain.PracticeRecording?> watchLatestDraft(String sourceId) {
+  Stream<domain.PracticeRecording?> watchLatestDraft(
+    String sourceId, {
+    String? planId,
+  }) {
     final query = _database.select(_database.practiceRecordings)
       ..where(
-        (row) => row.sourceId.equals(sourceId) & row.kind.equals(_draftKind),
+        (row) =>
+            row.sourceId.equals(sourceId) &
+            row.kind.equals(_draftKind) &
+            (planId == null ? const Constant(true) : row.planId.equals(planId)),
       )
       ..orderBy([(row) => OrderingTerm.desc(row.recordedAt)])
       ..limit(1);

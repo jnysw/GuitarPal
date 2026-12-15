@@ -2,10 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../app/practice_design/practice_design.dart';
+import '../../app/practice_design/studio.dart';
 import '../library/data/song_collections.dart';
-import '../library/presentation/song_collection_picker.dart';
-import '../create/create_practice_screen.dart';
+import '../create/import_design.dart';
 import '../../domain/practice_source/practice_source.dart';
 import '../library/presentation/source_artwork.dart';
 import '../library/practice_source_providers.dart';
@@ -46,7 +45,11 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     _saveError = null;
   }
 
-  Future<void> _save(ResolvedSource resolved, {bool startNow = false}) async {
+  Future<void> _save(
+    ResolvedSource resolved, {
+    bool startNow = false,
+    bool plan = false,
+  }) async {
     if (_isSaving) return;
     final item = _item;
     setState(() {
@@ -79,9 +82,11 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
       }
       ref.invalidate(practiceSourcesProvider);
       ref.invalidate(practiceSourceByIdProvider(source.id));
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
+      // A toast from the import screen would cover the plan editor's
+      // save button (or the player's transport) during the route change.
+      final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+      if (!organized || (!plan && !widget.returnToPlan && !startNow)) {
+        messenger.showSnackBar(
           SnackBar(
             content: Text(
               !organized
@@ -92,7 +97,8 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
             ),
           ),
         );
-      _navigateToSource(source, startNow: startNow);
+      }
+      _navigateToSource(source, startNow: startNow, plan: plan);
     } on Object catch (error) {
       if (!mounted || !identical(_item, item)) return;
       setState(() {
@@ -133,14 +139,17 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
     }
   }
 
-  void _navigateToSource(PracticeSource source, {bool startNow = false}) {
-    final encodedSourceId = Uri.encodeComponent(source.id);
-    final detailLocation = '/library/source/$encodedSourceId';
-    if (widget.returnToPlan) {
-      context.go('/plans/new?sourceId=$encodedSourceId');
-    } else {
-      context.go(startNow ? '$detailLocation/practice' : detailLocation);
-    }
+  void _navigateToSource(
+    PracticeSource source, {
+    bool startNow = false,
+    bool plan = false,
+  }) {
+    showImportedPractice(
+      context,
+      source,
+      plan: plan || widget.returnToPlan,
+      start: startNow,
+    );
   }
 
   void _cancel() {
@@ -258,6 +267,7 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
               onEdit: _editLink,
               onSave: () => _save(resolved),
               onStart: () => _save(resolved, startNow: true),
+              onPlan: () => _save(resolved, plan: true),
             );
           },
         );
@@ -277,6 +287,7 @@ class _ConfirmationView extends StatelessWidget {
     required this.onEdit,
     required this.onSave,
     required this.onStart,
+    required this.onPlan,
     this.saveError,
     super.key,
   });
@@ -292,174 +303,75 @@ class _ConfirmationView extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onEdit;
   final VoidCallback onSave;
-  final VoidCallback onStart;
+  final VoidCallback onStart, onPlan;
 
   @override
   Widget build(BuildContext context) {
     final inline =
         source.capabilities.canPlayInline && source.externalId != null;
-    return PracticePage(
-      scene: PracticeScene.linkImport,
-      footer: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (!isSaving) localImportLink(context, returnToPlan),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: PracticePill(
-                  isSaving
-                      ? '保存中…'
-                      : returnToPlan
-                      ? (isCopy ? '另存并加入计划' : '保存并加入计划')
-                      : (isCopy ? '另存到练习库' : '确认导入'),
-                  isSaving ? null : onSave,
-                  key: const Key('save_shared_source'),
-                  height: 52,
-                  fontSize: 16,
-                  arrow: true,
-                  color: const Color(0xf224292b),
-                ),
-              ),
-              if (inline && !returnToPlan) ...[
-                const SizedBox(width: 8),
-                PracticePill(
-                  source.capabilities.canLoop ? '导入并练习' : '导入并预览',
-                  isSaving ? null : onStart,
-                  key: const Key('start_shared_source'),
-                  height: 52,
-                  color: PracticeColors.violet,
-                ),
-              ],
-            ],
-          ),
-        ],
+    final platform = _platformLabel(source.platform, source.canonicalUri);
+    return ImportConfirmation(
+      busy: isSaving,
+      returnToPlan: returnToPlan,
+      copy: isCopy,
+      cancel: onCancel,
+      onPlan: onPlan,
+      onSave: onSave,
+      primaryKey: const Key('plan_shared_source'),
+      secondaryKey: const Key('save_shared_source'),
+      startKey: const Key('start_shared_source'),
+      onStart: inline ? onStart : null,
+      startLabel: source.capabilities.canLoop ? '导入并练习' : '导入并预览',
+      artwork: source.thumbnailUri == null
+          ? const ImportRecord()
+          : SourceArtwork(
+              key: const Key('shared_source_artwork'),
+              platform: source.platform,
+              thumbnailUri: source.thumbnailUri,
+              borderRadius: 16,
+            ),
+      subtitle:
+          '$platform · ${source.capabilities.canLoop
+              ? 'App 内播放'
+              : inline
+              ? 'App 内预览'
+              : '打开原内容'}',
+      action: TextButton(
+        onPressed: isSaving ? null : onEdit,
+        child: const Text('更换链接'),
       ),
-      child: Column(
+      name: TextFormField(
+        key: const Key('shared_source_title'),
+        initialValue: source.title,
+        enabled: !isSaving,
+        onChanged: onTitleChanged,
+        maxLength: 300,
+        style: practiceText(16, weight: FontWeight.w600),
+        decoration: const InputDecoration(
+          hintText: '练习名称',
+          counterText: '',
+          fillColor: Color(0x62080711),
+          suffixIcon: Icon(Icons.edit_outlined, size: 18),
+        ),
+      ),
+      info: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          PracticeHeading('导入曲目', onBack: isSaving ? () {} : onCancel),
-          const SizedBox(height: 28),
-          Text('视频链接', style: practiceText(18, weight: FontWeight.bold)),
-          const SizedBox(height: 10),
-          PracticeSurface(
-            onTap: isSaving ? null : onEdit,
-            radius: 26,
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: SizedBox(
-              height: 46,
-              child: Row(
-                children: [
-                  const Icon(Icons.link_rounded, size: 22),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      source.canonicalUri.toString(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  const Icon(Icons.edit_outlined, size: 18),
-                ],
+          Text('视频链接', style: practiceText(13, color: Studio.quiet)),
+          const SizedBox(height: 5),
+          Text(
+            source.canonicalUri.toString(),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: practiceText(14),
+          ),
+          if (source.externalId case final id?)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                '内容 ID  $id',
+                style: practiceText(13, color: Studio.quiet),
               ),
-            ),
-          ),
-          const SizedBox(height: 16),
-          PracticeSurface(
-            radius: 32,
-            color: const Color(0x801b1f28),
-            borderColor: Colors.transparent,
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                SizedBox(
-                  height: 140,
-                  child: source.thumbnailUri == null
-                      ? const PracticeSurface(
-                          gradient: PracticeColors.cardGradient,
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(horizontal: 28),
-                            child: Center(child: SongMotif(height: 42)),
-                          ),
-                        )
-                      : SourceArtwork(
-                          key: const Key('shared_source_artwork'),
-                          platform: source.platform,
-                          thumbnailUri: source.thumbnailUri,
-                          borderRadius: 24,
-                        ),
-                ),
-                const SizedBox(height: 6),
-                TextFormField(
-                  key: const Key('shared_source_title'),
-                  initialValue: source.title,
-                  enabled: !isSaving,
-                  onChanged: onTitleChanged,
-                  maxLength: 300,
-                  style: practiceText(20, weight: FontWeight.w700),
-                  decoration: const InputDecoration(
-                    hintText: '练习名称',
-                    counterText: '',
-                    filled: false,
-                    border: InputBorder.none,
-                    suffixIcon: Icon(Icons.edit_outlined, size: 18),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 12,
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
-                  child: Text(
-                    '${_platformLabel(source.platform, source.canonicalUri)} · 扒谱与分轨仅支持本地视频',
-                    style: practiceText(12, color: PracticeColors.subtle),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-          Text('保存到', style: practiceText(18, weight: FontWeight.bold)),
-          const SizedBox(height: 12),
-          SongDestinationField(
-            value: folder,
-            onChanged: isSaving ? null : onFolder,
-          ),
-          const SizedBox(height: 10),
-          PracticeSurface(
-            radius: 18,
-            color: const Color(0x991b1f28),
-            borderColor: Colors.transparent,
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            child: Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 8,
-              runSpacing: 4,
-              children: [
-                Text(
-                  source.capabilities.canLoop
-                      ? 'App 内播放 · A-B Loop'
-                      : source.capabilities.canPlayInline
-                      ? 'App 内预览'
-                      : '打开原内容',
-                  style: practiceText(12),
-                ),
-                if (source.externalId case final id?)
-                  Text(
-                    '内容 ID：$id',
-                    style: practiceText(12, color: PracticeColors.subtle),
-                  ),
-              ],
-            ),
-          ),
-          if (saveError != null)
-            Text(
-              saveError!,
-              style: practiceText(14, color: const Color(0xffffdada)),
             ),
           if (isCopy)
             TextButton(
@@ -468,6 +380,14 @@ class _ConfirmationView extends StatelessWidget {
             ),
         ],
       ),
+      folder: folder,
+      onFolder: onFolder,
+      message: source.capabilities.canLoop
+          ? '保存后可设置 A-B 循环与练习片段。和弦分析与分轨仅支持本地视频。'
+          : inline
+          ? '当前来源支持预览，播放控制取决于原平台。'
+          : '练习时将打开原内容。',
+      error: saveError,
     );
   }
 }
@@ -489,28 +409,40 @@ class _ResolveErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.link_off_rounded, size: 48),
-            const SizedBox(height: 16),
-            Text(message, textAlign: TextAlign.center),
-            const SizedBox(height: 20),
-            if (onRetry != null) ...[
-              FilledButton.icon(
-                onPressed: onRetry,
-                icon: const Icon(Icons.refresh),
-                label: Text(retryLabel),
-              ),
-              TextButton(onPressed: onEdit, child: const Text('更换链接')),
-            ] else
-              FilledButton(onPressed: onEdit, child: const Text('更换链接')),
-            TextButton(onPressed: onCancel, child: const Text('取消')),
-          ],
-        ),
+    return PracticePage(
+      scene: PracticeScene.creation,
+      darkHeader: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PracticeHeading('确认练习', dark: false, onBack: onCancel),
+          const SizedBox(height: 54),
+          StudioCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Icon(
+                  Icons.link_off_rounded,
+                  size: 44,
+                  color: Studio.danger,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: practiceText(15, height: 1.45),
+                ),
+                const SizedBox(height: 20),
+                if (onRetry != null) ...[
+                  StudioAction(retryLabel, onRetry),
+                  const SizedBox(height: 10),
+                ],
+                StudioAction('更换链接', onEdit, secondary: true),
+                TextButton(onPressed: onCancel, child: const Text('取消')),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -539,22 +471,26 @@ class _ExistingPracticeView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('已在练习库', style: theme.textTheme.headlineSmall),
-              const SizedBox(height: 12),
-              Card.filled(
-                margin: EdgeInsets.zero,
-                child: ListTile(
+    return PracticePage(
+      scene: PracticeScene.creation,
+      darkHeader: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PracticeHeading(
+            '已在练习库',
+            dark: false,
+            onBack: busy ? () {} : onCancel,
+          ),
+          const SizedBox(height: 30),
+          StudioCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
                   leading: SizedBox.square(
-                    dimension: 44,
+                    dimension: 54,
                     child: SourceArtwork(
                       platform: source.platform,
                       thumbnailUri: source.thumbnailUri,
@@ -569,45 +505,38 @@ class _ExistingPracticeView extends StatelessWidget {
                     ),
                   ),
                 ),
-              ),
-              if (error case final message?) ...[
-                const SizedBox(height: 12),
-                Text(message, style: TextStyle(color: theme.colorScheme.error)),
-              ],
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                key: const Key('open_existing_shared_source'),
-                onPressed: busy ? null : onOpen,
-                icon: Icon(
-                  returnToPlan
-                      ? Icons.add_task_rounded
-                      : Icons.library_music_outlined,
+                if (error != null)
+                  Text(error!, style: practiceText(14, color: Studio.danger)),
+                const SizedBox(height: 18),
+                StudioAction(
+                  returnToPlan ? '用已有练习加入计划' : '打开已有练习',
+                  busy ? null : onOpen,
+                  key: const Key('open_existing_shared_source'),
                 ),
-                label: Text(returnToPlan ? '用已有练习加入计划' : '打开已有练习'),
-              ),
-              const SizedBox(height: 8),
-              OutlinedButton.icon(
-                key: const Key('copy_existing_shared_source'),
-                onPressed: busy ? null : onCopy,
-                icon: const Icon(Icons.copy_rounded),
-                label: const Text('另存一份'),
-              ),
-              Wrap(
-                alignment: WrapAlignment.center,
-                children: [
-                  TextButton(
-                    onPressed: busy ? null : onEdit,
-                    child: const Text('更换链接'),
-                  ),
-                  TextButton(
-                    onPressed: busy ? null : onCancel,
-                    child: const Text('取消'),
-                  ),
-                ],
-              ),
-            ],
+                const SizedBox(height: 10),
+                StudioAction(
+                  '另存一份',
+                  busy ? null : onCopy,
+                  secondary: true,
+                  key: const Key('copy_existing_shared_source'),
+                ),
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  children: [
+                    TextButton(
+                      onPressed: busy ? null : onEdit,
+                      child: const Text('更换链接'),
+                    ),
+                    TextButton(
+                      onPressed: busy ? null : onCancel,
+                      child: const Text('取消'),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

@@ -37,9 +37,8 @@ class CalendarDate implements Comparable<CalendarDate> {
   DateTime toLocalDateTime() => DateTime(year, month, day);
 
   CalendarDate addDays(int days) {
-    return CalendarDate.fromDateTime(
-      DateTime(year, month, day).add(Duration(days: days)),
-    );
+    // Advance civil days, including 23/25-hour daylight saving boundaries.
+    return CalendarDate.fromDateTime(DateTime(year, month, day + days));
   }
 
   @override

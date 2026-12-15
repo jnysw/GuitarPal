@@ -15,7 +15,10 @@ abstract interface class PracticeRecordingRepository {
 }
 
 abstract interface class PracticeRecordingDraftRepository {
-  Stream<PracticeRecording?> watchLatestDraft(String sourceId);
+  Stream<PracticeRecording?> watchLatestDraft(
+    String sourceId, {
+    String? planId,
+  });
 
   Future<void> saveDraft(PracticeRecording recording);
 

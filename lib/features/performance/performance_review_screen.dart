@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'presentation/light_glass.dart';
+import 'presentation/stage_glass.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -470,7 +470,7 @@ class _PerformanceReviewScreenState
     style: mix
         ? FilledButton.styleFrom(
             backgroundColor: StageGlass.panel,
-            foregroundColor: StageGlass.ink,
+            foregroundColor: StageGlass.foreground,
           )
         : null,
   );
@@ -534,12 +534,13 @@ class _PerformanceReviewScreenState
                   onPressed: _saving ? null : () => _leave(keepDraft: true),
                   child: Text(widget.take.trial ? '保留试录，返回舞台' : '稍后处理'),
                 ),
+                const SizedBox(height: 10),
                 TextButton(
                   key: const Key('performance_take_discard'),
                   onPressed: _saving ? null : _discard,
-                  child: Text(
+                  child: const Text(
                     '丢弃本次录音',
-                    style: TextStyle(color: Theme.of(c).colorScheme.error),
+                    style: TextStyle(color: Color(0xff992739)),
                   ),
                 ),
               ],
@@ -649,13 +650,13 @@ class _PerformanceReviewScreenState
             ],
             const SizedBox(height: 14),
             if (_message != null)
-              GlassCopy(
+              GlassHint(
                 _message!,
                 error: _message!.contains('未') || _message!.contains('请填写'),
                 center: true,
               )
             else
-              GlassCopy(
+              GlassHint(
                 _saved ? '原始录音始终保留，混音与对齐可随时调整。' : '回听不计入练习时长。可在「演奏录音」继续处理草稿。',
                 center: true,
               ),

@@ -96,7 +96,7 @@ class _LibraryScrollState extends State<LibraryScroll> {
               Positioned(
                 left: side + pad.left,
                 right: side + pad.right,
-                bottom: math.max(pad.bottom + 10, 24.0),
+                bottom: math.max(pad.bottom + 8, 30.0),
                 child: widget.footer!,
               ),
             AnimatedBuilder(

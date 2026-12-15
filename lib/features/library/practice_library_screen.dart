@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/navigation/practice_dock.dart';
 import '../../app/practice_design/practice_design.dart';
 import '../../domain/practice_source/practice_source.dart';
 import '../../media/adapters/online_video_links.dart';
@@ -301,33 +302,7 @@ class _PracticeLibraryScreenState extends ConsumerState<PracticeLibraryScreen> {
     }
   }
 
-  void _navigation() {
-    showModalBottomSheet<void>(
-      context: context,
-      useRootNavigator: true,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (final (route, label, icon) in [
-              ('/today', '今日练习', Icons.today_outlined),
-              ('/plans', '练习计划', Icons.event_note_outlined),
-              ('/profile', '个人中心', Icons.person_outline_rounded),
-            ])
-              ListTile(
-                leading: Icon(icon),
-                title: Text(label),
-                onTap: () {
-                  Navigator.pop(sheet);
-                  context.go(route);
-                },
-              ),
-          ],
-        ),
-      ),
-    );
-  }
+  void _navigation() => showMainDestinations(context, '/library');
 
   Widget _header(bool wide) => Row(
     children: [
@@ -748,7 +723,7 @@ class _PracticeLibraryScreenState extends ConsumerState<PracticeLibraryScreen> {
       ),
       count: matches.isEmpty ? 1 : matches.length,
       row: row,
-      footer: PracticeDock(onPractice: _navigation),
+      footer: const PracticeDock(current: '/library'),
     );
   }
 }

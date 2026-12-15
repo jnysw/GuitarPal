@@ -2,7 +2,6 @@ import 'dart:ui' as ui;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
 import '../../../app/practice_design/practice_design.dart';
 import '../../../domain/practice_source/practice_source.dart';
@@ -202,90 +201,4 @@ class _PearlArc extends CustomPainter {
 
   @override
   bool shouldRepaint(_PearlArc oldDelegate) => false;
-}
-
-class PracticeDock extends StatelessWidget {
-  const PracticeDock({required this.onPractice, super.key});
-  final VoidCallback onPractice;
-  @override
-  Widget build(BuildContext context) {
-    Widget destination(
-      String label,
-      IconData icon,
-      Key key,
-      VoidCallback onPressed, {
-      bool selected = false,
-    }) {
-      final color = selected ? PracticeColors.lime : const Color(0xccfcfcfc);
-      return Expanded(
-        child: Semantics(
-          selected: selected,
-          button: true,
-          child: InkWell(
-            key: key,
-            onTap: onPressed,
-            borderRadius: BorderRadius.circular(30),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, color: color, size: 25),
-                const SizedBox(height: 2),
-                Text(label, style: practiceText(12, color: color)),
-              ],
-            ),
-          ),
-        ),
-      );
-    }
-
-    return Center(
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(36),
-        child: BackdropFilter(
-          filter: ui.ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 324),
-            child: PracticeSurface(
-              radius: 32,
-              color: const Color(0x82453f53),
-              borderColor: const Color(0x68fcfcfc),
-              child: SizedBox(
-                height: 64,
-                child: Row(
-                  children: [
-                    destination(
-                      '计划',
-                      Icons.article_outlined,
-                      const Key('navigation_plans'),
-                      () => context.go('/plans'),
-                    ),
-                    SizedBox.square(
-                      dimension: 56,
-                      child: IconButton(
-                        key: const Key('navigation_create'),
-                        style: IconButton.styleFrom(
-                          backgroundColor: PracticeColors.paper,
-                          foregroundColor: PracticeColors.ink,
-                        ),
-                        icon: const Icon(Icons.add_rounded, size: 30),
-                        onPressed: () => context.push('/create'),
-                        tooltip: '导入曲目',
-                      ),
-                    ),
-                    destination(
-                      '练习',
-                      Icons.queue_music_rounded,
-                      const Key('navigation_library'),
-                      onPractice,
-                      selected: true,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
 }

@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/router.dart';
+import '../../domain/practice_plan/daily_reminders.dart';
+import 'widgets/plan_components.dart';
 import 'practice_plan_providers.dart';
 
 class PracticeReminderNavigation extends ConsumerStatefulWidget {
@@ -51,17 +53,16 @@ class _PracticeReminderNavigationState
     }
     if (!mounted || planId == null) return;
 
+    if (DailyReminders.isDaily(planId)) {
+      if (appRouter.state.uri.path != '/plans') appRouter.go('/plans');
+      return;
+    }
     String location;
     try {
       final plan = await ref
           .read(practicePlanRepositoryProvider)
           .getById(planId);
-      location = plan == null
-          ? '/plans'
-          : Uri(
-              pathSegments: ['', 'practice', plan.sourceId],
-              queryParameters: {'planId': plan.id},
-            ).toString();
+      location = plan == null ? '/plans' : planPlayerLocation(plan);
     } on Exception {
       location = '/plans';
     }
@@ -69,7 +70,9 @@ class _PracticeReminderNavigationState
     final current = appRouter.state.uri;
     final target = Uri.parse(location);
     if (current.path == target.path &&
-        current.queryParameters['planId'] == target.queryParameters['planId']) {
+        current.queryParameters['planId'] == target.queryParameters['planId'] &&
+        current.queryParameters['segmentId'] ==
+            target.queryParameters['segmentId']) {
       return;
     }
     unawaited(appRouter.push<void>(location));

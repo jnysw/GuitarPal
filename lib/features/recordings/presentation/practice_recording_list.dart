@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../app/practice_design/studio.dart';
 import '../../../core/platform/practice_audio_recorder.dart';
 import '../../../domain/practice_recording/practice_recording.dart';
 import '../../../domain/practice_segment/practice_segment.dart';
@@ -15,6 +16,7 @@ class PracticeRecordingList extends ConsumerStatefulWidget {
     required this.segments,
     required this.canStartPractice,
     this.onStartPractice,
+    this.onOpenPerformance,
     super.key,
   });
 
@@ -22,6 +24,7 @@ class PracticeRecordingList extends ConsumerStatefulWidget {
   final List<PracticeSegment> segments;
   final bool canStartPractice;
   final VoidCallback? onStartPractice;
+  final ValueChanged<String>? onOpenPerformance;
 
   @override
   ConsumerState<PracticeRecordingList> createState() =>
@@ -131,20 +134,10 @@ class _PracticeRecordingListState extends ConsumerState<PracticeRecordingList>
   Future<void> _edit(PracticeRecording recording) async {
     await _pause();
     if (!mounted) return;
-    final result = await showDialog<_RecordingEditResult>(
-      context: context,
-      builder: (context) => _RecordingEditDialog(recording: recording),
-    );
+    final result = await editRecordingInfo(context, recording);
     if (result == null || !mounted) return;
     try {
-      await ref
-          .read(practiceRecordingRepositoryProvider)
-          .save(
-            recording.copyWith(
-              title: result.title,
-              note: result.note.trim().isEmpty ? null : result.note.trim(),
-            ),
-          );
+      await ref.read(practiceRecordingRepositoryProvider).save(result);
       if (mounted) _showMessage('录音信息已更新');
     } on Object {
       if (mounted) _showMessage('更新录音失败，请稍后重试');
@@ -235,9 +228,7 @@ class _PracticeRecordingListState extends ConsumerState<PracticeRecordingList>
       error: (_, _) =>
           const _RecordingMessageCard(message: '暂时无法读取练习录音，请稍后重试。'),
       data: (items) {
-        final takes = items
-            .where((item) => item.kind == PracticeRecordingKind.segmentTake)
-            .toList(growable: false);
+        final takes = items;
         if (takes.isEmpty) {
           return _RecordingEmptyCard(
             canStartPractice: widget.canStartPractice,
@@ -249,28 +240,54 @@ class _PracticeRecordingListState extends ConsumerState<PracticeRecordingList>
               .map(
                 (recording) => Padding(
                   padding: const EdgeInsets.only(bottom: 10),
-                  child: _PracticeRecordingCard(
-                    recording: recording,
-                    segmentTitle: recording.segmentId == null
-                        ? null
-                        : segmentNames[recording.segmentId],
-                    isActive: _activeRecordingId == recording.id,
-                    isPlaying: _activeRecordingId == recording.id && _isPlaying,
-                    position: _activeRecordingId == recording.id
-                        ? _position
-                        : Duration.zero,
-                    playbackDuration: _activeRecordingId == recording.id
-                        ? _duration
-                        : recording.duration,
-                    onPlayPause: () => _toggle(recording),
-                    onSeek: _activeRecordingId == recording.id ? _seek : null,
-                    onEdit: () => _edit(recording),
-                    onAnalyze: () => _analyze(recording),
-                    onPromote: recording.planId == null
-                        ? null
-                        : () => _promoteToOutcome(recording),
-                    onDelete: () => _delete(recording),
-                  ),
+                  child: recording.kind == PracticeRecordingKind.performanceTake
+                      ? StudioCard(
+                          child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.stadium_outlined),
+                            title: Text(recording.title),
+                            subtitle: Text(
+                              '演奏录音 · ${songTime(recording.duration)}',
+                            ),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: widget.onOpenPerformance == null
+                                ? null
+                                : () async {
+                                    await _pause();
+                                    if (mounted) {
+                                      widget.onOpenPerformance!(recording.id);
+                                    }
+                                  },
+                          ),
+                        )
+                      : _PracticeRecordingCard(
+                          recording: recording,
+                          segmentTitle: recording.segmentId == null
+                              ? null
+                              : segmentNames[recording.segmentId],
+                          isActive: _activeRecordingId == recording.id,
+                          isPlaying:
+                              _activeRecordingId == recording.id && _isPlaying,
+                          position: _activeRecordingId == recording.id
+                              ? _position
+                              : Duration.zero,
+                          playbackDuration: _activeRecordingId == recording.id
+                              ? _duration
+                              : recording.duration,
+                          onPlayPause: () => _toggle(recording),
+                          onSeek: _activeRecordingId == recording.id
+                              ? _seek
+                              : null,
+                          onEdit: () => _edit(recording),
+                          onAnalyze: () => _analyze(recording),
+                          onPromote:
+                              recording.planId == null ||
+                                  recording.kind !=
+                                      PracticeRecordingKind.segmentTake
+                              ? null
+                              : () => _promoteToOutcome(recording),
+                          onDelete: () => _delete(recording),
+                        ),
                 ),
               )
               .toList(growable: false),
@@ -395,6 +412,11 @@ class _PracticeRecordingCard extends StatelessWidget {
                   icon: Icons.repeat_rounded,
                   text: _formatReferenceRange(recording),
                 ),
+                if (recording.kind == PracticeRecordingKind.planOutcome)
+                  const _RecordingChip(
+                    icon: Icons.emoji_events_outlined,
+                    text: '计划成果',
+                  ),
                 if (segmentTitle != null)
                   _RecordingChip(
                     icon: Icons.bookmark_outline_rounded,
@@ -606,10 +628,26 @@ class _RecordingEditResult {
 
 enum _RecordingAction { edit, analyze, promote, delete }
 
+Future<PracticeRecording?> editRecordingInfo(
+  BuildContext context,
+  PracticeRecording recording,
+) async {
+  final result = await showDialog<_RecordingEditResult>(
+    context: context,
+    builder: (_) => _RecordingEditDialog(recording: recording),
+  );
+  if (result == null) return null;
+  return recording.copyWith(
+    title: result.title,
+    note: result.note.trim().isEmpty ? null : result.note.trim(),
+  );
+}
+
 String _formatReferenceRange(PracticeRecording recording) {
-  final start = _formatDuration(recording.referenceStart);
   final end = recording.referenceEnd;
-  return end == null ? '从 $start 开始' : '$start–${_formatDuration(end)}';
+  return end == null
+      ? '从 ${songPoint(recording.referenceStart)} 开始'
+      : songRange(recording.referenceStart, end);
 }
 
 String _formatDuration(Duration duration) {

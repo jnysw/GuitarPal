@@ -186,7 +186,7 @@ void main() {
         await until(key('create_local_file'));
         await capturePracticeScreen(tester, 'journey-create');
         await tap(key('create_local_file'));
-        await tap(key('pick_file_video'));
+        // The choice of 文件 itself opens the system picker exactly once.
         await until(key('local_video_title_field'));
         await capturePracticeScreen(tester, 'journey-local');
         await back();
@@ -204,11 +204,47 @@ void main() {
         FocusManager.instance.primaryFocus?.unfocus();
         await tester.pump(const Duration(milliseconds: 500));
         await capturePracticeScreen(tester, 'journey-review');
-        await tap(key('save_shared_source'));
+        await tap(key('plan_shared_source'));
+        await until(key('plan_name_field'));
+        await capturePracticeScreen(tester, 'journey-import-plan');
+        await tap(key('plan_segment_dropdown'));
+        await capturePracticeScreen(tester, 'journey-scope');
+        await tap(key('plan_create_segment'));
+        await tester.enterText(key('practice_segment_editor_title'), '前奏换把');
+        await tester.enterText(
+          key('practice_segment_editor_start'),
+          '0:04.125',
+        );
+        await tester.enterText(key('practice_segment_editor_end'), '0:16.750');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump(const Duration(milliseconds: 500));
+        await capturePracticeScreen(tester, 'journey-new-segment');
+        await tap(key('practice_segment_editor_save'));
+        await until(find.textContaining('前奏换把 · '));
+        await tap(key('plan_save_button'));
+        await until(key('plan_ready_edit'));
+        await capturePracticeScreen(tester, 'journey-ready');
+        await tap(key('plan_ready_edit'));
+        await until(key('plan_name_field'));
+        await tester.enterText(key('plan_name_field'), '晴天 · 每日十次');
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pump(const Duration(milliseconds: 500));
+        await tap(key('plan_save_button'));
+        await until(key('plan_ready_edit'));
+        await until(find.text('晴天 · 每日十次'));
+        await tap(find.text('返回练习库'));
+        await until(key('navigation_create'));
         await tester.pump(const Duration(milliseconds: 450));
         final rows = await database.select(database.practiceSources).get();
         expect(rows, hasLength(4));
-        expect(rows.where((v) => v.title == '晴天 · 前奏教学'), hasLength(1));
+        final imported = rows.singleWhere((v) => v.title == '晴天 · 前奏教学');
+        final plans = await database.select(database.practicePlans).get();
+        expect(plans, hasLength(2));
+        final attached = plans.singleWhere((v) => v.sourceId == imported.id);
+        expect(attached.name, '晴天 · 每日十次');
+        final clip = await segments.getById(attached.segmentId!);
+        expect(clip?.start, const Duration(milliseconds: 4125));
+        expect(clip?.end, const Duration(milliseconds: 16750));
         expect(tester.takeException(), isNull);
       } finally {
         await SystemChrome.setPreferredOrientations(const []);

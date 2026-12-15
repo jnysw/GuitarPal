@@ -71,10 +71,10 @@ class PracticeNotesExportService {
     buffer
       ..writeln()
       ..writeln('---')
-      ..writeln('由 GuitarPal 导出');
+      ..writeln('由 MelPal 导出');
 
     return PracticeNotesExport(
-      subject: '${_singleLine(source.title)} · GuitarPal 练习笔记',
+      subject: '${_singleLine(source.title)} · MelPal 练习笔记',
       markdown: buffer.toString().trimRight(),
     );
   }

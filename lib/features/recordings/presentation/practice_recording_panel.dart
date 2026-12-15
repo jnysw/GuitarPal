@@ -10,6 +10,7 @@ import '../../../domain/practice_recording/practice_recording.dart';
 import '../../../domain/practice_recording/practice_recording_repository.dart';
 import '../practice_recording_providers.dart';
 import 'practice_take_history.dart';
+import 'plan_capture_view.dart';
 
 class PracticeRecordingReference {
   const PracticeRecordingReference({
@@ -37,6 +38,7 @@ class PracticeRecordingPanel extends ConsumerStatefulWidget {
     required this.playReference,
     required this.pauseReference,
     this.planId,
+    this.outcomeTitle,
     this.enabled = true,
     this.studio = false,
     this.onWorkflowActiveChanged,
@@ -48,6 +50,7 @@ class PracticeRecordingPanel extends ConsumerStatefulWidget {
 
   final String sourceId;
   final String? planId;
+  final String? outcomeTitle;
   final bool enabled, studio;
   final PracticeRecordingReference Function() captureReference;
   final Duration Function() referencePosition;
@@ -100,6 +103,15 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
   String _title = '';
   String _note = '';
 
+  bool _recordingPaused = false;
+  bool _adjustingPause = false;
+  bool _readingLevel = false;
+  final _levels = <double>[];
+  bool get _standalone => widget.outcomeTitle != null;
+  PlanCaptureControls? get _capture => _recorder is PlanCaptureControls
+      ? _recorder as PlanCaptureControls
+      : null;
+
   bool get _workflowActive => _phase != _RecordingPhase.idle;
 
   @override
@@ -119,6 +131,17 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final draft = _draft;
+    if (_standalone &&
+        (state == AppLifecycleState.inactive ||
+            state == AppLifecycleState.paused)) {
+      if (_phase == _RecordingPhase.countdown) {
+        unawaited(_cancelWorkflow());
+      } else if (_phase == _RecordingPhase.recording) {
+        unawaited(_stopRecording());
+      } else if (_phase == _RecordingPhase.preview && _previewPlaying) {
+        unawaited(_togglePreviewPlayback());
+      }
+    }
     if (state == AppLifecycleState.resumed &&
         _phase == _RecordingPhase.recording) {
       unawaited(_verifyNativeRecording());
@@ -222,20 +245,31 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
 
       final recordingId = const Uuid().v4();
       _captureId = recordingId;
-      await _recorder.start(recordingId: recordingId);
+      _recordingPaused = false;
+      _levels.clear();
+      final capture = _capture;
+      if (_standalone && capture != null) {
+        await capture.startOutcome(recordingId);
+      } else {
+        await _recorder.start(recordingId: recordingId);
+      }
       if (!mounted || revision != _workflowRevision) {
         await _recorder.cancel();
         return;
       }
       _recordingStopwatch = Stopwatch()..start();
       _recordingElapsed = Duration.zero;
-      _recordingTicker = Timer.periodic(const Duration(milliseconds: 200), (_) {
-        if (mounted) {
-          setState(() {
-            _recordingElapsed = _recordingStopwatch?.elapsed ?? Duration.zero;
-          });
-        }
-      });
+      _recordingTicker = Timer.periodic(
+        Duration(milliseconds: _standalone ? 100 : 200),
+        (_) {
+          if (mounted && !_recordingPaused) {
+            if (_standalone) unawaited(_readLevel(revision));
+            setState(() {
+              _recordingElapsed = _recordingStopwatch?.elapsed ?? Duration.zero;
+            });
+          }
+        },
+      );
       _setPhase(_RecordingPhase.recording);
       await widget.playReference();
     } on Object {
@@ -245,6 +279,52 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
       setState(() => _message = '无法开始录音，请检查麦克风权限后重试。');
     } finally {
       if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  Future<void> _readLevel(int revision) async {
+    final capture = _capture;
+    if (capture == null || _readingLevel) return;
+    _readingLevel = true;
+    try {
+      final level = await capture.inputLevel();
+      if (!mounted ||
+          _workflowRevision != revision ||
+          _phase != _RecordingPhase.recording ||
+          _recordingPaused ||
+          level == null) {
+        return;
+      }
+      _levels.add(level);
+      if (_levels.length > 48) _levels.removeAt(0);
+    } on Object {
+      /* Metering is optional. Keep capturing the take. */
+    } finally {
+      _readingLevel = false;
+    }
+  }
+
+  Future<void> _togglePause() async {
+    if (_adjustingPause ||
+        _phase != _RecordingPhase.recording ||
+        _capture == null) {
+      return;
+    }
+    final paused = !_recordingPaused;
+    setState(() => _adjustingPause = true);
+    try {
+      await _capture!.setPaused(paused);
+      if (!mounted || _phase != _RecordingPhase.recording) return;
+      if (paused) {
+        _recordingStopwatch?.stop();
+      } else {
+        _recordingStopwatch?.start();
+      }
+      setState(() => _recordingPaused = paused);
+    } on Object {
+      if (mounted) setState(() => _message = '无法切换暂停状态，可以结束并保存当前录音。');
+    } finally {
+      if (mounted) setState(() => _adjustingPause = false);
     }
   }
 
@@ -266,7 +346,16 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
       } on Object {
         // Detaching the original video must not discard the user's take.
       }
-      final result = await _recorder.stop();
+      PracticeAudioRecordingResult result;
+      try {
+        result = await _recorder.stop();
+      } on Object {
+        // Native hostStop may beat the Flutter lifecycle callback. In that
+        // case the file has been finalized and can be recovered by its id.
+        final capture = _capture;
+        if (!_standalone || capture == null) rethrow;
+        result = await capture.recoverOutcome(id);
+      }
       final now = DateTime.now();
       final segmentTitle = reference.segmentTitle?.trim();
       final timestamp =
@@ -294,7 +383,10 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
       _draft = draft;
       await _persistReview(draft);
       if (!mounted) return;
-      _openPreview(draft, track: _PreviewTrack.original);
+      _openPreview(
+        draft,
+        track: _standalone ? _PreviewTrack.take : _PreviewTrack.original,
+      );
     } on Object {
       await _safeCancelNativeRecording();
       if (!mounted) return;
@@ -414,7 +506,7 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
   }
 
   Future<void> _confirmDiscard(PracticeRecording draft) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showPracticeDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('丢弃这份草稿？'),
@@ -442,11 +534,13 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
     final route = ModalRoute.of(context);
     _confirmingExit = true;
     try {
-      final choice = await showDialog<_DraftExitAction>(
+      final choice = await showPracticeDialog<_DraftExitAction>(
         context: context,
         builder: (dialogContext) => AlertDialog(
           title: const Text('要保留这次录音吗？'),
-          content: const Text('保留草稿后，可以在这首曲目的录音区继续回听。'),
+          content: Text(
+            _standalone ? '保留后，可从这个计划的「成果录音」继续回听。' : '保留草稿后，可以在这首曲目的录音区继续回听。',
+          ),
           actions: [
             TextButton(
               onPressed: () =>
@@ -530,6 +624,10 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
       if (!mounted) return;
       _message = null;
       _closePreview();
+      if (_standalone) {
+        Navigator.of(context).pop(true);
+        return;
+      }
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(
@@ -570,6 +668,9 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
     if (!mounted || _phase != _RecordingPhase.preview || _pollingPreview) {
       return;
     }
+    // A paused take has no changing clock. In particular, don't reset a
+    // seek to zero when its native player hasn't been opened yet.
+    if (_previewTrack == _PreviewTrack.take && !_previewPlaying) return;
     _pollingPreview = true;
     try {
       if (_previewTrack == _PreviewTrack.original) {
@@ -583,19 +684,19 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
             _previewDuration.inMilliseconds,
           ),
         );
-        if (mounted) {
-          setState(() {
-            _previewPosition = value;
-            _previewPlaying = widget.referenceIsPlaying();
-          });
-        }
+        _setPlaybackClock(value, widget.referenceIsPlaying());
       } else {
+        final expectedId = _draft?.id;
         final snapshot = await _recorder.playbackSnapshot();
-        if (mounted) {
-          setState(() {
-            _previewPosition = _clampPreviewPosition(snapshot.position);
-            _previewPlaying = snapshot.isPlaying;
-          });
+        if (mounted &&
+            _phase == _RecordingPhase.preview &&
+            _previewTrack == _PreviewTrack.take &&
+            _previewPlaying &&
+            _draft?.id == expectedId) {
+          _setPlaybackClock(
+            _clampPreviewPosition(snapshot.position),
+            snapshot.isPlaying,
+          );
         }
       }
     } on Object {
@@ -603,6 +704,16 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
     } finally {
       _pollingPreview = false;
     }
+  }
+
+  void _setPlaybackClock(Duration value, bool playing) {
+    if (!mounted || (value == _previewPosition && playing == _previewPlaying)) {
+      return;
+    }
+    setState(() {
+      _previewPosition = value;
+      _previewPlaying = playing;
+    });
   }
 
   Duration get _previewDuration => _draft?.duration ?? Duration.zero;
@@ -698,9 +809,80 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final draft = ref.watch(
-      practiceRecordingDraftForSourceProvider(widget.sourceId),
-    );
+    final draftProvider = _standalone && widget.planId != null
+        ? practiceRecordingDraftForPlanProvider((
+            sourceId: widget.sourceId,
+            planId: widget.planId!,
+          ))
+        : practiceRecordingDraftForSourceProvider(widget.sourceId);
+    final draft = ref.watch(draftProvider);
+    if (_standalone) {
+      final pending = draft.asData?.value;
+      final idle = _phase == _RecordingPhase.idle;
+      final recording = _phase == _RecordingPhase.recording;
+      final review =
+          _phase == _RecordingPhase.preview || _phase == _RecordingPhase.saving;
+      return PopScope<Object?>(
+        canPop: idle && !_starting && !_openingDraft,
+        onPopInvokedWithResult: (didPop, result) {
+          if (didPop) return;
+          if (recording) {
+            unawaited(_stopRecording());
+          } else if (_phase == _RecordingPhase.countdown) {
+            unawaited(_cancelWorkflow());
+          } else {
+            unawaited(_confirmDraftExit(result));
+          }
+        },
+        child: PlanCaptureView(
+          title: widget.outcomeTitle!,
+          countdown: _phase == _RecordingPhase.countdown
+              ? _recordingElapsed.inSeconds
+              : null,
+          isRecording: recording,
+          paused: _recordingPaused,
+          elapsed: _recordingElapsed,
+          levels: List<double>.of(_levels),
+          onTogglePause: !recording || _adjustingPause || _capture == null
+              ? null
+              : _togglePause,
+          message: _message,
+          onSettings: _permissionPermanentlyDenied
+              ? _recorder.openAppSettings
+              : null,
+          onBegin: idle && !_starting && !_openingDraft && draft.hasValue
+              ? _beginRecording
+              : null,
+          onStop: recording ? _stopRecording : null,
+          onCancel: _phase == _RecordingPhase.countdown
+              ? _cancelWorkflow
+              : null,
+          draft: review ? _draft : null,
+          previous: idle && pending?.planId == widget.planId ? pending : null,
+          onResume: pending == null || _openingDraft
+              ? null
+              : () => _resumeDraft(pending),
+          onDiscardPrevious: pending == null || _openingDraft
+              ? null
+              : () => _confirmDiscard(pending),
+          onRetry: draft.hasError && idle
+              ? () => ref.invalidate(draftProvider)
+              : null,
+          isPlaying: _previewPlaying,
+          playPosition: _previewPosition,
+          onPlay: _togglePreviewPlayback,
+          onSeek: _seekPreview,
+          onTitle: (text) => _title = text,
+          onNote: (text) => _note = text,
+          onSave: _phase == _RecordingPhase.preview
+              ? () => _saveRecording(asPlanOutcome: true)
+              : null,
+          onDiscard: _phase == _RecordingPhase.preview && _draft != null
+              ? () => _confirmDiscard(_draft!)
+              : null,
+        ),
+      );
+    }
     final capture =
         widget.studio &&
         (_phase == _RecordingPhase.countdown ||

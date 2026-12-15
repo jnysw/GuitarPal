@@ -26,6 +26,9 @@ import 'package:guitar_pal/features/create/application/local_video_draft_store.d
 import 'package:guitar_pal/features/create/local_video_providers.dart';
 import 'package:guitar_pal/features/library/practice_source_providers.dart';
 import 'package:guitar_pal/features/plans/practice_plan_providers.dart';
+import 'package:guitar_pal/domain/practice_plan/daily_reminders.dart';
+import 'package:guitar_pal/features/plans/practice_reminder_providers.dart';
+import 'package:guitar_pal/features/profile/data/device_profile.dart';
 import 'package:guitar_pal/features/profile/account_providers.dart';
 import 'package:guitar_pal/features/recordings/practice_recording_providers.dart';
 import 'package:guitar_pal/features/segments/practice_segment_providers.dart';
@@ -93,6 +96,58 @@ void main() {
     }
   });
 
+  testWidgets('new design pages reflow on a narrow phone at double text size', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 568);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+    });
+    final sources = _MemoryPracticeSourceRepository();
+    final now = DateTime(2026, 12, 16);
+    await sources.save(
+      PracticeSource(
+        id: 'local',
+        title: '主歌与副歌的练习 · 有一天我会成为自己的乐队',
+        platform: SourcePlatform.local,
+        kind: SourceKind.video,
+        canonicalUri: Uri.file('/local/lesson.mp4'),
+        createdAt: now,
+        updatedAt: now,
+        duration: const Duration(hours: 1, minutes: 23),
+      ),
+    );
+    appRouter.go('/plans');
+    await tester.pumpWidget(_testApp(sources));
+    await tester.pumpAndSettle();
+    for (final route in [
+      '/plans',
+      '/plans/footprints',
+      '/plans/daily',
+      '/plans/reminders',
+      '/plans/new?sourceId=local&from=import',
+      '/create',
+      '/profile',
+      '/profile/settings',
+      '/profile/feedback',
+      '/profile/guide',
+      '/profile/changes',
+      '/profile/privacy',
+    ]) {
+      appRouter.go(route);
+      await tester.pumpAndSettle();
+      expect(
+        appRouter.routeInformationProvider.value.uri.path,
+        Uri.parse(route).path,
+      );
+      expect(tester.takeException(), isNull, reason: route);
+    }
+  });
+
   testWidgets('home shows the dashboard inside the primary navigation', (
     tester,
   ) async {
@@ -105,11 +160,11 @@ void main() {
     expect(find.text('最近添加'), findsOneWidget);
     expect(find.text('练习库还是空的'), findsOneWidget);
     expect(find.byKey(const Key('today_create_practice')), findsOneWidget);
-    expect(find.byKey(const Key('navigation_today')), findsOneWidget);
+    expect(find.byKey(const Key('primary_navigation_bar')), findsOneWidget);
     expect(find.byKey(const Key('navigation_library')), findsOneWidget);
     expect(find.byKey(const Key('navigation_create')), findsOneWidget);
     expect(find.byKey(const Key('navigation_plans')), findsOneWidget);
-    expect(find.byKey(const Key('navigation_profile')), findsOneWidget);
+    expect(find.byTooltip('个人中心'), findsOneWidget);
   });
 
   testWidgets('global create action imports a shared link into the library', (
@@ -122,7 +177,7 @@ void main() {
     await tester.tap(find.byKey(const Key('navigation_create')));
     await tester.pumpAndSettle();
 
-    expect(find.text('导入曲目'), findsOneWidget);
+    expect(find.text('新建练习'), findsOneWidget);
     expect(find.byKey(const Key('create_share_text_field')), findsOneWidget);
     await tester.pumpAndSettle();
     await tester.enterText(
@@ -134,7 +189,7 @@ void main() {
     await tester.tap(find.byKey(const Key('create_continue_button')));
     await tester.pumpAndSettle();
 
-    expect(find.text('导入曲目'), findsOneWidget);
+    expect(find.text('确认练习'), findsOneWidget);
     await tester.enterText(
       find.byKey(const Key('shared_source_title')),
       'Alternate picking',
@@ -150,6 +205,53 @@ void main() {
     expect(find.text('开始练习'), findsOneWidget);
   });
 
+  testWidgets('an import can create and revise just one linked plan', (
+    tester,
+  ) async {
+    final songs = _MemoryPracticeSourceRepository();
+    final plans = _MemoryPracticePlanRepository();
+    await tester.pumpWidget(_testApp(songs, planRepository: plans));
+    await tester.pumpAndSettle();
+    Future<void> tap(Finder finder) async {
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byKey(const Key('navigation_create')));
+    await tester.enterText(
+      find.byKey(const Key('create_share_text_field')),
+      'https://www.bilibili.com/video/BV1create123',
+    );
+    await tap(find.byKey(const Key('create_continue_button')));
+    await tester.enterText(find.byKey(const Key('shared_source_title')), '晴天');
+    await tap(find.text('保存并加入计划'));
+    expect(songs.sources.single.title, '晴天');
+    await tester.enterText(find.byKey(const Key('plan_name_field')), '副歌');
+    await tap(find.byKey(const Key('plan_save_button')));
+    expect(find.text('练习准备完成！'), findsOneWidget);
+    final saved = plans.plans.single;
+    expect(saved.sourceId, songs.sources.single.id);
+    expect(saved.name, '副歌');
+    await tap(find.byKey(const Key('plan_ready_edit')));
+    await tester.enterText(find.byKey(const Key('plan_name_field')), '主歌');
+    await tap(find.byKey(const Key('plan_save_button')));
+    expect(plans.plans.single.id, saved.id);
+    expect(plans.plans.single.name, '主歌');
+    expect(find.text('练习准备完成！'), findsOneWidget);
+    expect(find.text('主歌'), findsOneWidget);
+    await tap(find.text('返回练习库'));
+    expect(songs.sources, hasLength(1));
+    expect(appRouter.routeInformationProvider.value.uri.path, '/library');
+    // The landscape library uses its split view header instead of the dock.
+    expect(
+      find.byKey(const Key('library_search_button')).hitTestable(),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('primary destinations switch without becoming create pages', (
     tester,
   ) async {
@@ -161,21 +263,67 @@ void main() {
     expect(find.text('练习计划'), findsOneWidget);
     expect(find.text('还没有练习计划'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('navigation_profile')));
+    await tester.tap(find.byKey(const Key('navigation_plans')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('menu_profile')));
     await tester.pumpAndSettle();
     expect(find.text('个人中心'), findsOneWidget);
     expect(find.text('本地练习空间'), findsOneWidget);
 
     await tester.ensureVisible(find.text('应用设置'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('应用设置'));
     await tester.pumpAndSettle();
     expect(find.text('主题模式'), findsOneWidget);
     expect(find.text('默认练习倍速'), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('navigation_today')));
+    expect(find.byKey(const Key('primary_navigation_bar')), findsNothing);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('navigation_library')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library_navigation')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('menu_today')));
     await tester.pumpAndSettle();
     expect(find.text('准备开始今天的练习'), findsOneWidget);
   });
+
+  testWidgets(
+    'feedback is previewed and only shared on explicit confirmation',
+    (tester) async {
+      final share = _FakeTextShareGateway();
+      appRouter.go('/profile');
+      await tester.pumpWidget(
+        _testApp(_MemoryPracticeSourceRepository(), textShareGateway: share),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder target) async {
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(target);
+        await tester.pumpAndSettle();
+        await tester.tap(target);
+        await tester.pumpAndSettle();
+      }
+
+      await tap(find.text('问题反馈'));
+      await tap(find.text('使用建议'));
+      await tester.enterText(
+        find.byKey(const Key('feedback_body')),
+        '  想在舞台看和弦。   ',
+      );
+      await tap(find.byKey(const Key('preview_feedback')));
+      expect(share.text, isNull);
+      await tap(find.text('取消'));
+      expect(share.text, isNull);
+      await tap(find.byKey(const Key('preview_feedback')));
+      await tap(find.byKey(const Key('profile_share')));
+      expect(share.subject, '分享反馈');
+      expect(share.text, 'MelPal · 使用建议\n\n想在舞台看和弦。');
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+    },
+  );
 
   testWidgets('profile opens collapsible feedback and switches trend ranges', (
     tester,
@@ -241,6 +389,8 @@ void main() {
     expect(find.byKey(const Key('profile_insights_entry')), findsOneWidget);
     expect(find.byKey(const Key('profile_practice_trend')), findsNothing);
 
+    await tester.ensureVisible(find.byKey(const Key('profile_insights_entry')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('profile_insights_entry')));
     await tester.pumpAndSettle();
 
@@ -356,10 +506,13 @@ void main() {
       expect(repository.sources, hasLength(1));
       expect(find.text('新建计划'), findsOneWidget);
       expect(find.byKey(const Key('plan_name_field')), findsOneWidget);
-      final dropdown = tester.widget<DropdownButtonFormField<String>>(
-        find.byKey(const Key('plan_source_dropdown')),
+      expect(
+        find.descendant(
+          of: find.byKey(const Key('plan_source_dropdown')),
+          matching: find.text(repository.sources.single.title),
+        ),
+        findsOneWidget,
       );
-      expect(dropdown.initialValue, repository.sources.single.id);
       expect(find.textContaining('计划中新建的练习'), findsWidgets);
     },
   );
@@ -419,11 +572,11 @@ void main() {
       appRouter.push('/create/local/${draft.id}');
       await tester.pumpAndSettle();
 
-      expect(find.text('本地视频'), findsOneWidget);
+      expect(find.textContaining('本地视频 ·'), findsOneWidget);
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
 
-      expect(find.text('导入曲目'), findsOneWidget);
+      expect(find.text('新建练习'), findsOneWidget);
       expect(gateway.discardedDraftPaths, [draft.file.path]);
       expect(draftStore.getById(draft.id), isNull);
     },
@@ -468,9 +621,9 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('导入曲目'), findsOneWidget);
-    expect(find.textContaining('Bilibili · 扒谱与分轨'), findsOneWidget);
-    expect(find.text('App 内播放 · A-B Loop'), findsOneWidget);
+    expect(find.text('确认练习'), findsOneWidget);
+    expect(find.text('Bilibili · App 内播放'), findsOneWidget);
+    expect(find.textContaining('保存后可设置 A-B 循环'), findsOneWidget);
     expect(find.text('导入并练习'), findsOneWidget);
 
     await tester.ensureVisible(find.byKey(const Key('save_shared_source')));
@@ -499,8 +652,8 @@ void main() {
     await tester.pumpWidget(_testApp(_MemoryPracticeSourceRepository()));
     await tester.pumpAndSettle();
 
-    expect(find.text('导入曲目'), findsOneWidget);
-    expect(find.text('内容 ID：BV1restored123'), findsOneWidget);
+    expect(find.text('确认练习'), findsOneWidget);
+    expect(find.text('内容 ID  BV1restored123'), findsOneWidget);
     final startButton = tester.widget<PracticePill>(
       find.byKey(const Key('start_shared_source')),
     );
@@ -923,7 +1076,7 @@ void main() {
       await tester.tap(find.byKey(const Key('source_note_export_share')));
       await tester.pumpAndSettle();
 
-      expect(shareGateway.subject, '导出测试曲目 · GuitarPal 练习笔记');
+      expect(shareGateway.subject, '导出测试曲目 · MelPal 练习笔记');
       expect(shareGateway.text, contains('整曲先保持放松'));
       expect(shareGateway.text, contains('### 主歌换把'));
       expect(shareGateway.text, contains('0:12.250 – 0:18.750'));
@@ -944,6 +1097,8 @@ Widget _testApp(
   return ProviderScope(
     overrides: [
       databaseReadyProvider.overrideWith((ref) async {}),
+      dailyReminderProvider.overrideWith((ref) => const DailyReminders()),
+      deviceProfileProvider.overrideWith((ref) => const DeviceProfile()),
       songCollectionsProvider.overrideWith(
         (ref) => Stream.value(const SongFolders()),
       ),

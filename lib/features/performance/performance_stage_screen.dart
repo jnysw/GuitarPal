@@ -6,7 +6,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'presentation/light_glass.dart';
+import 'presentation/stage_glass.dart';
+import 'presentation/stage_spotlight.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -530,38 +531,38 @@ class _PerformanceStageScreenState extends ConsumerState<PerformanceStageScreen>
                   : _stage.meterUnavailable
                   ? '伴奏电平暂未收到，音响保持静止'
                   : '音响跟随伴奏电平，不跟随麦克风录音';
-              final stageHeight = (box.maxHeight - (showChords ? 455 : 362))
+              final split = box.maxWidth >= 640 && box.maxHeight <= 520;
+              final stageHeight = (box.maxHeight - (showChords ? 449 : 352))
                   .clamp(
                     compact ? 150.0 : 190.0,
                     math.min(344.0, math.max(190.0, box.maxWidth * .84)),
                   );
-              return GlassScroll(
-                footer: _actions(enabled),
-                children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: Text(
-                          widget.backing.source.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.titleLarge,
-                        ),
+              final info = <Widget>[
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.backing.source.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
-                      const SizedBox(width: 12),
-                      Text(
-                        '${widget.backing.preset.speed.toStringAsFixed(2)}×',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 3),
-                  GlassCopy(
-                    '${c.wholeSong ? '整曲' : '片段'} · ${formatPracticeTimecode(Duration(milliseconds: from))} – ${formatPracticeTimecode(Duration(milliseconds: c.binding.endMs))}',
-                  ),
-                  if (showChords) ...[
-                    const SizedBox(height: 10),
-                    GlassPanel(
+                    ),
+                    const SizedBox(width: 12),
+                    Text(
+                      '${widget.backing.preset.speed.toStringAsFixed(2)}×',
+                      style: Theme.of(context).textTheme.titleMedium
+                          ?.copyWith(color: StageGlass.lime),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 3),
+                GlassCopy(
+                  '${c.wholeSong ? '整曲' : '片段'} · ${formatPracticeTimecode(Duration(milliseconds: from))} – ${formatPracticeTimecode(Duration(milliseconds: c.binding.endMs))}',
+                ),
+              ];
+              final lane = showChords
+                  ? GlassPanel(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
                         vertical: 6,
@@ -571,27 +572,24 @@ class _PerformanceStageScreenState extends ConsumerState<PerformanceStageScreen>
                         positionMs: position,
                         playing: _stage.playing,
                         compact: true,
+                        pills: split && box.maxHeight < 292,
                         onSeek: (ms) => unawaited(_stage.seek(ms - from)),
                         enabled:
                             enabled &&
                             position >= chords.binding.startMs &&
                             position < chords.binding.endMs,
                       ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  GlassPanel(
-                    padding: EdgeInsets.zero,
-                    child: SizedBox(
-                      height: stageHeight.toDouble(),
-                      child: _StageBand(
-                        stage: _stage,
-                        motion: motion,
-                        compact: compact,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
+                    )
+                  : null;
+              final band = _StageBand(
+                stage: _stage,
+                motion: motion,
+                compact: compact,
+              );
+
+              final message = Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
                   Semantics(
                     liveRegion: _capture.active,
                     child: Text(
@@ -606,8 +604,8 @@ class _PerformanceStageScreenState extends ConsumerState<PerformanceStageScreen>
                         fontSize: 17,
                         fontWeight: FontWeight.w700,
                         color: _capture.recording
-                            ? const Color(0xffb0233e)
-                            : StageGlass.ink,
+                            ? const Color(0xffffa0aa)
+                            : StageGlass.foreground,
                       ),
                     ),
                   ),
@@ -615,7 +613,8 @@ class _PerformanceStageScreenState extends ConsumerState<PerformanceStageScreen>
                   Text(
                     speakerHint,
                     key: const Key('stage_speaker_source'),
-                    style: Theme.of(context).textTheme.bodySmall,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: StageGlass.muted),
                     textAlign: TextAlign.center,
                   ),
                   if (_stage.error != null)
@@ -635,44 +634,136 @@ class _PerformanceStageScreenState extends ConsumerState<PerformanceStageScreen>
                           .openAppSettings(),
                       child: const Text('打开麦克风设置'),
                     ),
-                  const SizedBox(height: 6),
-                  Slider(
-                    key: const Key('stage_position'),
-                    value: (_drag ?? _stage.positionMs.toDouble()).clamp(
-                      0,
-                      _stage.durationMs.toDouble(),
+                ],
+              );
+              final seek = Slider(
+                key: const Key('stage_position'),
+                padding: split
+                    ? const EdgeInsets.symmetric(horizontal: 10, vertical: 12)
+                    : null,
+                value: (_drag ?? _stage.positionMs.toDouble()).clamp(
+                  0,
+                  _stage.durationMs.toDouble(),
+                ),
+                max: _stage.durationMs.toDouble(),
+                onChanged: enabled ? (v) => setState(() => _drag = v) : null,
+                onChangeEnd: enabled
+                    ? (v) {
+                        setState(() => _drag = null);
+                        unawaited(_stage.seek(v.round()));
+                      }
+                    : null,
+              );
+              final now = GlassCopy(
+                formatPracticeTimecode(Duration(milliseconds: position)),
+              );
+              final end = GlassCopy(
+                formatPracticeTimecode(Duration(milliseconds: c.binding.endMs)),
+              );
+              final controls = GlassPanel(
+                padding: const EdgeInsets.fromLTRB(15, 13, 15, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    message,
+                    const SizedBox(height: 6),
+                    seek,
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(child: now),
+                        const SizedBox(width: 8),
+                        Flexible(child: end),
+                      ],
                     ),
-                    max: _stage.durationMs.toDouble(),
-                    onChanged: enabled
-                        ? (v) => setState(() => _drag = v)
-                        : null,
-                    onChangeEnd: enabled
-                        ? (v) {
-                            setState(() => _drag = null);
-                            unawaited(_stage.seek(v.round()));
-                          }
-                        : null,
-                  ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  ],
+                ),
+              );
+              if (split) {
+                final halfHeight = math.max(0.0, box.maxHeight - 12);
+                final stageSize = (halfHeight - 114).clamp(120.0, 320.0);
+                return Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+                  child: Row(
                     children: [
-                      Flexible(
-                        child: GlassCopy(
-                          formatPracticeTimecode(
-                            Duration(milliseconds: position),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          key: const PageStorageKey('landscape_stage'),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              ...info,
+                              SizedBox(height: stageSize, child: band),
+                              GlassPanel(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 8,
+                                  horizontal: 10,
+                                ),
+                                child: message,
+                              ),
+                            ],
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: GlassCopy(
-                          formatPracticeTimecode(
-                            Duration(milliseconds: c.binding.endMs),
+                      const SizedBox(width: 18),
+                      Expanded(
+                        child: SingleChildScrollView(
+                          key: const PageStorageKey('landscape_transport'),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minHeight: halfHeight),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                ?lane,
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 5,
+                                  ),
+                                  child: GlassPanel(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        Expanded(
+                                          child: FittedBox(
+                                            alignment: Alignment.centerLeft,
+                                            fit: BoxFit.scaleDown,
+                                            child: now,
+                                          ),
+                                        ),
+                                        Expanded(flex: 3, child: seek),
+                                        Expanded(
+                                          child: FittedBox(
+                                            alignment: Alignment.centerRight,
+                                            fit: BoxFit.scaleDown,
+                                            child: end,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                _actions(enabled),
+                              ],
+                            ),
                           ),
                         ),
                       ),
                     ],
                   ),
+                );
+              }
+              return GlassScroll(
+                footer: _actions(enabled),
+                children: [
+                  ...info,
+                  if (lane != null) ...[const SizedBox(height: 10), lane],
+                  const SizedBox(height: 10),
+                  SizedBox(height: stageHeight.toDouble(), child: band),
+                  const SizedBox(height: 8),
+                  controls,
                 ],
               );
             },
@@ -736,17 +827,28 @@ class _PerformanceStageScreenState extends ConsumerState<PerformanceStageScreen>
         const SizedBox(height: 10),
         Row(
           children: [
-            IconButton(
+            IconButton.filled(
+              style: IconButton.styleFrom(
+                backgroundColor: StageGlass.ink,
+                foregroundColor: StageGlass.foreground,
+                disabledBackgroundColor: StageGlass.panel,
+              ),
               tooltip: '从头演奏',
               onPressed: enabled ? () => unawaited(_stage.seek(0)) : null,
               icon: const Icon(Icons.replay_rounded),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: FilledButton(
+              child: FilledButton.icon(
                 key: const Key('stage_play'),
+                icon: Icon(
+                  _stage.playing
+                      ? Icons.pause_circle_filled_rounded
+                      : Icons.play_circle_fill_rounded,
+                  size: 23,
+                ),
                 onPressed: enabled ? () => unawaited(_stage.toggle()) : null,
-                child: Text(
+                label: Text(
                   _stage.playing
                       ? '暂停演奏'
                       : _stage.phase == PerformanceStagePhase.paused
@@ -756,7 +858,12 @@ class _PerformanceStageScreenState extends ConsumerState<PerformanceStageScreen>
               ),
             ),
             const SizedBox(width: 12),
-            IconButton(
+            IconButton.filled(
+              style: IconButton.styleFrom(
+                backgroundColor: StageGlass.ink,
+                foregroundColor: StageGlass.foreground,
+                disabledBackgroundColor: StageGlass.panel,
+              ),
               tooltip: '结束本次演奏',
               onPressed: _leaving ? null : _leave,
               icon: const Icon(Icons.stop_outlined, size: 30),
@@ -777,46 +884,56 @@ class _StageBand extends StatelessWidget {
   final PerformanceStageController stage;
   final bool motion, compact;
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      Positioned(
-        bottom: 14,
-        left: 16,
-        right: 16,
-        child: Container(
-          height: compact ? 15 : 28,
-          decoration: const BoxDecoration(
-            color: Color(0xffe8e5ef),
-            borderRadius: BorderRadius.all(Radius.elliptical(200, 24)),
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, bounds) {
+      final w = bounds.maxWidth;
+      final h = bounds.maxHeight;
+      final small = compact || w < 300 || h < 202;
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          const StageSpotlight(),
+          Positioned.fill(
+            top: h * .09,
+            bottom: h * .11,
+            left: w * .19,
+            right: w * .19,
+            child: RepaintBoundary(
+              child: PerformanceCharacterSlot(
+                phase: stage.phase,
+                compact: small,
+              ),
+            ),
           ),
-        ),
-      ),
-      const Positioned(left: 16, top: 12, child: GlassCopy('伙伴合奏')),
-      Positioned.fill(
-        top: 18,
-        bottom: compact ? 19 : 30,
-        left: 54,
-        right: 54,
-        child: RepaintBoundary(
-          child: PerformanceCharacterSlot(phase: stage.phase, compact: compact),
-        ),
-      ),
-      for (final left in [true, false])
-        Positioned(
-          left: left ? 14 : null,
-          right: left ? null : 14,
-          bottom: compact ? 25 : 43,
-          child: StageSpeaker(
-            key: Key(left ? 'stage_left_speaker' : 'stage_right_speaker'),
-            level: motion ? (left ? stage.leftMotion : stage.rightMotion) : 0,
-            peak: left ? stage.leftPeak : stage.rightPeak,
-            enabled: motion,
-            label: left ? '左音响' : '右音响',
-            compact: compact,
-          ),
-        ),
-    ],
+          for (final left in [true, false])
+            Positioned(
+              left: left ? w * .03 : null,
+              right: left ? null : w * .03,
+              width: w * .145,
+              height: h * .56,
+              bottom: h * .11,
+              child: FittedBox(
+                alignment: Alignment.bottomCenter,
+                fit: BoxFit.contain,
+                child: RepaintBoundary(
+                  child: StageSpeaker(
+                    key: Key(
+                      left ? 'stage_left_speaker' : 'stage_right_speaker',
+                    ),
+                    level: motion
+                        ? (left ? stage.leftMotion : stage.rightMotion)
+                        : 0,
+                    peak: left ? stage.leftPeak : stage.rightPeak,
+                    enabled: motion,
+                    label: left ? '左音响' : '右音响',
+                    compact: small,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
+    },
   );
 }
 
@@ -910,70 +1027,109 @@ class _StageSpeakerState extends State<StageSpeaker>
         builder: (context, _) {
           // A slow visual carrier simulates a moving cone; amplitude comes only from real PCM energy.
           final wave = v > 0 ? math.sin(_vibration.value * 2 * math.pi) : 0.0;
+          final diameter = widget.compact ? 35.0 : 46.0;
           return Container(
-            width: widget.compact ? 36 : 46,
-            height: widget.compact ? 75 : 110,
-            padding: const EdgeInsets.all(7),
+            width: diameter + 12,
+            height: diameter * 2.52,
+            padding: const EdgeInsets.fromLTRB(5, 8, 5, 9),
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              color: const Color(0xffe6e4df),
-              boxShadow: v > 0
-                  ? [
-                      BoxShadow(
-                        color: StageGlass.violet.withValues(alpha: v * .52),
-                        blurRadius: 12 + v * 18,
-                      ),
-                    ]
-                  : null,
+              borderRadius: BorderRadius.circular(diameter),
+              gradient: const LinearGradient(
+                colors: [
+                  Color(0xffd9d9d6),
+                  Color(0xfffffffa),
+                  Color(0xffeeeae4),
+                ],
+                stops: [0, .42, 1],
+              ),
+              border: Border.all(color: const Color(0xdeffffff)),
+              boxShadow: [
+                const BoxShadow(
+                  color: Color(0x501a123d),
+                  offset: Offset(0, 3),
+                  blurRadius: 7,
+                ),
+                if (v > 0)
+                  BoxShadow(
+                    color: StageGlass.lime.withValues(alpha: v * .7),
+                    blurRadius: 10 + v * 18,
+                  ),
+              ],
             ),
             child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Container(
-                  width: 12,
-                  height: 12,
-                  decoration: BoxDecoration(
+                  width: diameter * .4,
+                  height: diameter * .4,
+                  decoration: const BoxDecoration(
                     shape: BoxShape.circle,
-                    color: StageGlass.ink,
-                  ),
-                ),
-                Transform.translate(
-                  offset: Offset(0, wave * v * 1.3),
-                  child: Transform.scale(
-                    key: ValueKey('${widget.label}_cone'),
-                    scale: 1 + wave * v * .12,
-                    child: Container(
-                      width: widget.compact ? 22 : 32,
-                      height: widget.compact ? 22 : 32,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: StageGlass.ink,
-                      ),
-                      child: Center(
-                        child: Container(
-                          width: widget.compact ? 9 : 13,
-                          height: widget.compact ? 9 : 13,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: StageGlass.lime,
-                          ),
-                        ),
-                      ),
+                    gradient: RadialGradient(
+                      colors: [
+                        Color(0xff6e6d72),
+                        Color(0xff222227),
+                        Color(0xff060608),
+                      ],
+                      stops: [0, .4, 1],
                     ),
                   ),
                 ),
                 SizedBox(
-                  width: 32,
-                  height: 5,
+                  width: diameter * .5,
+                  height: 3,
                   child: ClipRRect(
-                    borderRadius: BorderRadius.circular(3),
+                    borderRadius: BorderRadius.circular(2),
                     child: LinearProgressIndicator(
                       key: ValueKey('${widget.label}_meter'),
                       value: v,
-                      backgroundColor: StageGlass.violet.withValues(alpha: .6),
+                      backgroundColor: const Color(0x423b3944),
                       color: widget.peak >= .99 && widget.enabled
                           ? colors.error
-                          : StageGlass.violet,
+                          : StageGlass.selected,
+                    ),
+                  ),
+                ),
+                Transform.translate(
+                  offset: Offset(0, wave * v * 1.45),
+                  child: Transform.scale(
+                    key: ValueKey('${widget.label}_cone'),
+                    scale: 1 + wave * v * .13,
+                    child: Container(
+                      width: diameter,
+                      height: diameter,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: RadialGradient(
+                          colors: [
+                            Color(0xff282731),
+                            Color(0xff08090b),
+                            Color(0xff404047),
+                            Color(0xff18181f),
+                            Color(0xff404048),
+                            Color(0xff17171a),
+                          ],
+                          stops: [0, .52, .56, .71, .85, 1],
+                        ),
+                      ),
+                      child: Center(
+                        child: Container(
+                          width: diameter * .41,
+                          height: diameter * .41,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: StageGlass.lime,
+                            boxShadow: [
+                              if (v > 0)
+                                BoxShadow(
+                                  color: StageGlass.lime.withValues(
+                                    alpha: v * .8,
+                                  ),
+                                  blurRadius: 5 + v * 6,
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),

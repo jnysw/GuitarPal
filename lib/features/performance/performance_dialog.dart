@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'presentation/light_glass.dart';
+import 'presentation/stage_glass.dart';
 
 /// Wait for the overlay to be removed before changing Slider enabled state.
 /// Flutter issue: https://github.com/flutter/flutter/issues/193706

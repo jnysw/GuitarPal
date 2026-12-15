@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import '../../domain/practice_plan/daily_reminders.dart';
 import '../../domain/practice_plan/practice_plan.dart';
 
 enum ReminderPermissionStatus { granted, denied, unsupported, unavailable }
@@ -17,7 +18,10 @@ abstract interface class PracticeReminderGateway {
 
   Future<bool> openExactAlarmSettings();
 
-  Future<void> synchronize(Iterable<PracticePlan> plans);
+  Future<void> synchronize(
+    Iterable<PracticePlan> plans, {
+    DailyReminders daily = const DailyReminders(),
+  });
 
   Future<void> cancelAll();
 }
@@ -89,7 +93,10 @@ class MethodChannelPracticeReminderGateway implements PracticeReminderGateway {
   }
 
   @override
-  Future<void> synchronize(Iterable<PracticePlan> plans) async {
+  Future<void> synchronize(
+    Iterable<PracticePlan> plans, {
+    DailyReminders daily = const DailyReminders(),
+  }) async {
     if (!Platform.isAndroid) return;
     final reminders = plans
         .where((plan) => plan.reminderTime != null)
@@ -108,7 +115,9 @@ class MethodChannelPracticeReminderGateway implements PracticeReminderGateway {
           },
         )
         .toList(growable: false);
-    await _channel.invokeMethod<void>('synchronize', {'reminders': reminders});
+    await _channel.invokeMethod<void>('synchronize', {
+      'reminders': [...reminders, ...daily.schedules],
+    });
   }
 
   @override

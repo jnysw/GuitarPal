@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/practice_design/studio.dart';
 import '../../core/platform/practice_reminder_gateway.dart';
 import '../../domain/practice_plan/calendar_date.dart';
 import '../../domain/practice_plan/practice_plan.dart';
@@ -11,6 +12,7 @@ import '../../domain/practice_plan/reminder_time.dart';
 import 'practice_plan_providers.dart';
 import 'practice_reminder_providers.dart';
 import 'widgets/practice_reminder_editor.dart';
+import 'widgets/plan_components.dart';
 
 final _reminderSystemStatusProvider = FutureProvider.autoDispose((ref) async {
   final gateway = ref.watch(practiceReminderGatewayProvider);
@@ -144,166 +146,160 @@ class _PracticeReminderSettingsScreenState
     final permission = systemStatus?.permission ?? _lastPermissionRequest;
     final now = ref.watch(_reminderClockProvider);
     final singlePlan = widget.planId != null;
-    return Scaffold(
-      appBar: AppBar(title: Text(singlePlan ? '计划提醒' : '练习提醒')),
-      body: SafeArea(
-        child: plans.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => _ReminderMessage(
-            message: '暂时无法读取练习计划。',
-            actionLabel: '重试',
-            onAction: () => ref.invalidate(practicePlansProvider),
-          ),
-          data: (values) {
-            final visible = widget.planId == null
-                ? List<PracticePlan>.of(values)
-                : values
-                      .where((plan) => plan.id == widget.planId)
-                      .toList(growable: false);
-            visible.sort(
-              (left, right) => right.updatedAt.compareTo(left.updatedAt),
-            );
-            if (visible.isEmpty) {
-              return _ReminderMessage(
-                message: singlePlan ? '这个练习计划已不存在。' : '还没有可设置提醒的练习计划。',
-                actionLabel: singlePlan ? null : '新建计划',
-                onAction: singlePlan ? null : () => context.push('/plans/new'),
-              );
-            }
-            final enabledCount = visible
-                .where((plan) => plan.reminderTime != null)
-                .length;
-            return ListView(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+    final daily = ref.watch(dailyReminderProvider);
+    final visible =
+        (plans.asData?.value ?? const <PracticePlan>[])
+            .where((plan) => !singlePlan || plan.id == widget.planId)
+            .toList()
+          ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    final count = visible.where((plan) => plan.reminderTime != null).length;
+    final enabled = count != 0 || daily.asData?.value.enabled == true;
+    final denied =
+        permission == ReminderPermissionStatus.denied ||
+        permission == ReminderPermissionStatus.unavailable;
+    final exact = enabled && systemStatus?.canScheduleExactAlarms == false;
+    final permissionLabel = switch (permission) {
+      ReminderPermissionStatus.granted => '已允许',
+      ReminderPermissionStatus.denied => '未允许',
+      ReminderPermissionStatus.unsupported => '暂不支持',
+      _ => '检查权限',
+    };
+    return PracticePage(
+      scene: PracticeScene.profile,
+      dark: false,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PracticeHeading(singlePlan ? '计划提醒' : '提醒设置'),
+          const SizedBox(height: 22),
+          StudioCard(
+            light: true,
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _ReminderHeader(
-                  planCount: visible.length,
-                  enabledCount: enabledCount,
-                  singlePlan: singlePlan,
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.notifications_none_rounded),
+                  title: const Text(
+                    '通知权限',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: denied ? const Text('系统未允许通知，提醒时间仍会保留。') : null,
+                  trailing: denied ? null : Text(permissionLabel),
+                  onTap: _openNotificationSettings,
                 ),
-                const SizedBox(height: 16),
-                if (permission == ReminderPermissionStatus.denied ||
-                    permission == ReminderPermissionStatus.unavailable) ...[
-                  _ReminderSystemSetting(
-                    icon: Icons.notifications_off_outlined,
-                    message: '请开启系统通知，已保存的练习提醒才会送达。',
-                    actionLabel: '打开通知设置',
-                    onPressed: _openNotificationSettings,
+                if (denied)
+                  PracticePill(
+                    '打开通知设置',
+                    _openNotificationSettings,
+                    color: PracticeColors.violet,
                   ),
-                  const SizedBox(height: 12),
-                ],
-                if (enabledCount > 0 &&
-                    systemStatus?.canScheduleExactAlarms == false) ...[
-                  _ReminderSystemSetting(
-                    icon: Icons.alarm_outlined,
-                    message: '系统可能延后发送练习提醒。允许准点提醒后，系统会按设定时间触发。',
-                    actionLabel: '允许准点提醒',
-                    onPressed: _openExactAlarmSettings,
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                for (final plan in visible) ...[
-                  _ReminderPlanCard(
-                    plan: plan,
-                    busy: _busyPlanId == plan.id,
-                    nextReminder: plan.nextReminderAfter(now),
-                    onToggle: _busyPlanId != null
-                        ? null
-                        : (enabled) => enabled
-                              ? _editReminder(plan)
-                              : _setReminder(plan, null),
-                    onEdit: _busyPlanId != null
-                        ? null
-                        : () => _editReminder(plan),
-                  ),
+                if (exact) ...[
                   const SizedBox(height: 10),
+                  Text(
+                    '系统可能延后发送通知。如需准点提醒，请在系统中允许闹钟和提醒。',
+                    style: practiceText(13, color: Studio.muted),
+                  ),
+                  const SizedBox(height: 8),
+                  PracticePill(
+                    '允许准点提醒',
+                    _openExactAlarmSettings,
+                    color: PracticeColors.violet,
+                  ),
+                ],
+                if (!singlePlan) ...[
+                  const Divider(height: 14, color: Studio.lightEdge),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    key: const Key('daily_entry'),
+                    leading: const Icon(Icons.wb_twilight_rounded),
+                    title: const Text(
+                      '早晚通知',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      daily.asData?.value.summary ??
+                          (daily.hasError ? '读取失败，点击重试' : '正在读取…'),
+                    ),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () async {
+                      if (daily.hasError) {
+                        ref.invalidate(dailyReminderProvider);
+                        return;
+                      }
+                      final message = await context.push<String>(
+                        '/plans/daily',
+                      );
+                      if (!mounted) return;
+                      ref.invalidate(_reminderSystemStatusProvider);
+                      if (message != null) _showMessage(message);
+                    },
+                  ),
                 ],
               ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class _ReminderHeader extends StatelessWidget {
-  const _ReminderHeader({
-    required this.planCount,
-    required this.enabledCount,
-    required this.singlePlan,
-  });
-
-  final int planCount;
-  final int enabledCount;
-  final bool singlePlan;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Card.filled(
-      margin: EdgeInsets.zero,
-      color: colors.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.notifications_active_outlined),
-                const SizedBox(width: 10),
-                Text(
-                  singlePlan ? '随时调整这个计划' : '$enabledCount / $planCount 个计划已开启',
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w800),
+            ),
+          ),
+          const SizedBox(height: 16),
+          if (plans.isLoading)
+            const Center(child: CircularProgressIndicator())
+          else if (plans.hasError)
+            StudioAction('读取失败，重试', () => ref.invalidate(practicePlansProvider))
+          else if (visible.isEmpty)
+            StudioCard(
+              light: true,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  StudioTitle(
+                    singlePlan ? '这个练习计划已不存在。' : '还没有可设置提醒的练习计划。',
+                    light: true,
+                  ),
+                  if (!singlePlan) ...[
+                    const SizedBox(height: 16),
+                    StudioAction('新建计划', () => context.push('/plans/new')),
+                  ],
+                ],
+              ),
+            )
+          else ...[
+            if (!singlePlan)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: StudioCard(
+                  light: true,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: [
+                      const Expanded(child: StudioTitle('计划提醒', light: true)),
+                      Flexible(
+                        child: Text(
+                          '$count / ${visible.length} 个计划已开启',
+                          style: practiceText(13, color: Studio.muted),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            const Text('提醒按计划设定的练习日和有效期发送。'),
+              ),
+            for (final plan in visible) ...[
+              _ReminderPlanCard(
+                plan: plan,
+                busy: _busyPlanId == plan.id,
+                nextReminder: plan.nextReminderAfter(now),
+                onToggle: _busyPlanId != null
+                    ? null
+                    : (on) =>
+                          on ? _editReminder(plan) : _setReminder(plan, null),
+                onEdit: _busyPlanId == null ? () => _editReminder(plan) : null,
+              ),
+              const SizedBox(height: 12),
+            ],
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ReminderSystemSetting extends StatelessWidget {
-  const _ReminderSystemSetting({
-    required this.icon,
-    required this.message,
-    required this.actionLabel,
-    required this.onPressed,
-  });
-
-  final IconData icon;
-  final String message;
-  final String actionLabel;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card.filled(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 12, 12, 4),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Icon(icon),
-                const SizedBox(width: 12),
-                Expanded(child: Text(message)),
-              ],
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(onPressed: onPressed, child: Text(actionLabel)),
-            ),
-          ],
-        ),
+        ],
       ),
     );
   }
@@ -328,9 +324,10 @@ class _ReminderPlanCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final reminder = plan.reminderTime;
     final upcoming = nextReminder;
-    return Card(
+    return StudioCard(
       key: ValueKey('reminder_plan_${plan.id}'),
-      margin: EdgeInsets.zero,
+      light: true,
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 6, 12, 14),
         child: Column(
@@ -347,7 +344,7 @@ class _ReminderPlanCard extends StatelessWidget {
               subtitle: Text(
                 reminder == null
                     ? '提醒已关闭'
-                    : '${reminder.hhmm} · ${_weekdayLabel(plan.repeatWeekdays)}',
+                    : '${reminder.hhmm} · ${repeatLabel(plan.repeatWeekdays)}',
               ),
               secondary: busy
                   ? const SizedBox.square(
@@ -399,45 +396,6 @@ class _ReminderPlanCard extends StatelessWidget {
       ),
     );
   }
-}
-
-class _ReminderMessage extends StatelessWidget {
-  const _ReminderMessage({
-    required this.message,
-    this.actionLabel,
-    this.onAction,
-  });
-
-  final String message;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(message, textAlign: TextAlign.center),
-            if (actionLabel != null && onAction != null) ...[
-              const SizedBox(height: 12),
-              OutlinedButton(onPressed: onAction, child: Text(actionLabel!)),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-const _weekdayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'];
-
-String _weekdayLabel(Set<int> weekdays) {
-  if (weekdays.length == 7) return '每天';
-  final sorted = weekdays.toList()..sort();
-  return sorted.map((day) => _weekdayNames[day - 1]).join('、');
 }
 
 String _formatDate(CalendarDate date) =>

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/practice_design/studio.dart';
 import '../../domain/practice_source/practice_source.dart';
 import '../../media/adapters/online_video_links.dart';
 import '../../domain/practice_plan/calendar_date.dart';
@@ -29,34 +30,36 @@ class HomeScreen extends ConsumerWidget {
                     source.id == bookmark.sourceId && source.canPracticeInApp,
               )
               .firstOrNull;
-    return Scaffold(
-      appBar: AppBar(title: const Text('今日')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 620),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const _TodayHeader(),
-                  const SizedBox(height: 18),
-                  if (bookmark != null && lastSource != null)
-                    _ResumePracticeCard(source: lastSource, bookmark: bookmark)
-                  else
-                    const _QuickStartCard(),
-                  const SizedBox(height: 14),
-                  const _TodayPlanCard(),
-                  const SizedBox(height: 22),
-                  _RecentSourcesSection(sources: sources),
-                  const SizedBox(height: 14),
-                  const _TodayProgressCard(),
-                ],
+    return StudioRoot(
+      path: '/today',
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PracticeHeading(
+            '今日练习',
+            leading: false,
+            trailing: [
+              RoundAction(
+                Icons.person_outline_rounded,
+                '个人中心',
+                () => context.go('/profile'),
               ),
-            ),
+            ],
           ),
-        ),
+          const SizedBox(height: 15),
+          const _TodayHeader(),
+          const SizedBox(height: 18),
+          if (bookmark != null && lastSource != null)
+            _ResumePracticeCard(source: lastSource, bookmark: bookmark)
+          else
+            const _QuickStartCard(),
+          const SizedBox(height: 14),
+          const _TodayPlanCard(),
+          const SizedBox(height: 22),
+          _RecentSourcesSection(sources: sources),
+          const SizedBox(height: 14),
+          const _TodayProgressCard(),
+        ],
       ),
     );
   }

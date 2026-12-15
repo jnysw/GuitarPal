@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import 'presentation/light_glass.dart';
+import 'presentation/stage_glass.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -263,8 +263,9 @@ class _ComparisonState extends ConsumerState<PerformanceComparisonScreen>
                 ),
                 const SizedBox(height: 12),
                 if (pair.differentSpeeds)
-                  const GlassCopy('两次录制的倍速不同，切换后会保留各自的录制速度。'),
-                const GlassCopy('对比沿用录音起点估计和已保存的对齐设置。可在单条录音的回听页微调。不计入练习时长。'),
+                  const GlassHint('两次录制的倍速不同，切换后会保留各自的录制速度。'),
+                const SizedBox(height: 8),
+                const GlassHint('对比沿用录音起点估计和已保存的对齐设置。可在单条录音的回听页微调。不计入练习时长。'),
               ],
             );
           },
@@ -276,13 +277,13 @@ class _ComparisonState extends ConsumerState<PerformanceComparisonScreen>
   Widget _option(int index, bool enabled) {
     final selected = index == _controller.active;
     final entry = widget.comparison.entry(index);
-    final color = selected ? Colors.white : StageGlass.ink;
+    const color = StageGlass.foreground;
     return Semantics(
       button: true,
       selected: selected,
       enabled: enabled,
       child: Material(
-        color: selected ? StageGlass.ink : StageGlass.panel,
+        color: selected ? StageGlass.selected : StageGlass.panel,
         borderRadius: StageGlass.radius,
         clipBehavior: Clip.antiAlias,
         child: InkWell(

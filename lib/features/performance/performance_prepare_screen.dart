@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
-import 'presentation/light_glass.dart';
+import 'presentation/stage_glass.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -566,7 +566,7 @@ class _PerformancePrepareScreenState
           onTap: locked ? null : _mix,
         ),
         const SizedBox(height: 10),
-        const GlassCopy('试听不计入练习时长。进入舞台时会保存当前伴奏设置。'),
+        const GlassHint('试听不计入练习时长。进入舞台时会保存当前伴奏设置。'),
       ],
     );
   }
@@ -629,10 +629,12 @@ class _PerformancePrepareScreenState
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (ready) ...[
-                FilledButton(
+                FilledButton.icon(
                   key: const Key('performance_enter_stage'),
+                  icon: const Icon(Icons.arrow_circle_right_rounded),
+                  iconAlignment: IconAlignment.end,
                   onPressed: locked ? null : _openStage,
-                  child: const Text('进入演奏舞台'),
+                  label: const Text('进入演奏舞台'),
                 ),
                 const SizedBox(height: 8),
                 OutlinedButton(
@@ -646,10 +648,12 @@ class _PerformancePrepareScreenState
                   child: const Text('暂停下载，保留进度'),
                 )
               else
-                FilledButton(
+                FilledButton.icon(
                   key: const Key('performance_prepare'),
+                  icon: const Icon(Icons.arrow_circle_right_rounded),
+                  iconAlignment: IconAlignment.end,
                   onPressed: locked ? null : () => _prepare(c, p),
-                  child: Text(
+                  label: Text(
                     _preview.busy
                         ? '正在准备…'
                         : _preview.error != null
@@ -743,11 +747,11 @@ class _PerformancePrepareScreenState
             ],
             if (_notice != null) ...[
               const SizedBox(height: 12),
-              GlassCopy(_notice!),
+              GlassHint(_notice!),
             ],
             if (_preview.error != null) ...[
               const SizedBox(height: 12),
-              GlassCopy(_preview.error!, error: true),
+              GlassHint(_preview.error!, error: true),
             ],
           ],
         );

@@ -68,7 +68,7 @@ class AccountSession {
   String get label => switch (status) {
     AccountSessionStatus.local => '本地模式',
     AccountSessionStatus.authenticating => '正在登录',
-    AccountSessionStatus.signedIn => displayName ?? email ?? 'GuitarPal 用户',
+    AccountSessionStatus.signedIn => displayName ?? email ?? 'MelPal 用户',
     AccountSessionStatus.expired => '登录已过期',
   };
 }

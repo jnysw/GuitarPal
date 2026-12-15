@@ -3,50 +3,37 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-/// Light Glass is the stage palette. Practice, its overlays, and the stage
-/// share navigation and audio services, but use different surface treatments.
+import '../../../app/practice_design/studio.dart';
+
+/// K04 shares the plan's violet backdrop, controls and focus colours.
+/// Opaque surfaces keep player controls legible over the floor lights.
 abstract final class StageGlass {
-  static const ink = Color(0xff24282b);
-  static const muted = Color(0xff605e65);
-  static const paper = Color(0xfff4f1ea);
-  static const panel = Color(0xc5fffdf9);
-  static const selected = Color(0xb3e6e1f9);
-  static const lime = Color(0xffb2fa8c);
-  static const violet = Color(0xff8873d4);
-  static const radius = BorderRadius.all(Radius.circular(21));
+  static const ink = PracticeColors.ink;
+  static const foreground = PracticeColors.paper;
+  static const muted = Studio.quiet;
+  static const paper = Color(0xff171622);
+  static const panel = Studio.panel;
+  static const selected = PracticeColors.violet;
+  static const lime = Studio.lime;
+  static const violet = Color(0xffa595ff);
+  static const radius = BorderRadius.all(Radius.circular(20));
 
   static ThemeData theme(BuildContext context) {
-    final scheme = ColorScheme.fromSeed(seedColor: violet).copyWith(
-      primary: ink,
-      onPrimary: Colors.white,
-      primaryContainer: selected,
-      onPrimaryContainer: ink,
-      secondary: const Color(0xff57489a),
-      secondaryContainer: const Color(0xffe8e2fa),
-      onSecondaryContainer: ink,
-      surface: paper,
-      onSurface: ink,
-      onSurfaceVariant: muted,
-      surfaceContainer: const Color(0xfffcfaf6),
-      surfaceContainerHigh: const Color(0xffefebe6),
-      surfaceContainerHighest: const Color(0xffe6e2ed),
-      outline: const Color(0xff97929b),
-      outlineVariant: const Color(0x3374707d),
-    );
-    final base = ThemeData.from(useMaterial3: true, colorScheme: scheme);
-    const shape = RoundedRectangleBorder(borderRadius: radius);
+    final base = PracticeColors.theme(context);
+    const edge = BorderSide(color: Studio.edge);
+    const shape = RoundedRectangleBorder(borderRadius: radius, side: edge);
     const min = Size(48, 48);
     final secondary = ButtonStyle(
       backgroundColor: WidgetStateProperty.resolveWith(
         (s) =>
-            s.contains(WidgetState.disabled) ? const Color(0x4dfffcf5) : panel,
+            s.contains(WidgetState.disabled) ? const Color(0x9c34303d) : panel,
       ),
       foregroundColor: WidgetStateProperty.resolveWith(
-        (s) => s.contains(WidgetState.disabled) ? Colors.black38 : ink,
+        (s) => s.contains(WidgetState.disabled) ? Colors.white54 : foreground,
       ),
-      side: const WidgetStatePropertyAll(BorderSide.none),
+      side: const WidgetStatePropertyAll(edge),
       minimumSize: const WidgetStatePropertyAll(min),
-      shape: const WidgetStatePropertyAll(shape),
+      shape: const WidgetStatePropertyAll(StadiumBorder()),
       textStyle: const WidgetStatePropertyAll(
         TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
       ),
@@ -55,7 +42,7 @@ abstract final class StageGlass {
       platform: Theme.of(context).platform,
       appBarTheme: const AppBarTheme(
         backgroundColor: Colors.transparent,
-        foregroundColor: ink,
+        foregroundColor: foreground,
         shadowColor: Colors.transparent,
         surfaceTintColor: Colors.transparent,
         elevation: 0,
@@ -66,10 +53,10 @@ abstract final class StageGlass {
         titleTextStyle: TextStyle(
           fontSize: 22,
           height: 1.2,
-          color: ink,
+          color: foreground,
           fontWeight: FontWeight.w700,
         ),
-        systemOverlayStyle: SystemUiOverlayStyle.dark,
+        systemOverlayStyle: SystemUiOverlayStyle.light,
       ),
       actionIconTheme: ActionIconThemeData(
         backButtonIconBuilder: (context) =>
@@ -78,12 +65,12 @@ abstract final class StageGlass {
       textTheme: base.textTheme.copyWith(
         titleLarge: const TextStyle(
           fontSize: 21,
-          color: ink,
+          color: foreground,
           fontWeight: FontWeight.w700,
         ),
         titleMedium: const TextStyle(
           fontSize: 17,
-          color: ink,
+          color: foreground,
           fontWeight: FontWeight.w600,
         ),
         bodySmall: const TextStyle(fontSize: 13, color: muted, height: 1.4),
@@ -97,17 +84,21 @@ abstract final class StageGlass {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          backgroundColor: ink,
-          foregroundColor: Colors.white,
+          backgroundColor: Studio.primary,
+          disabledBackgroundColor: const Color(0xd8454254),
+          foregroundColor: foreground,
+          disabledForegroundColor: const Color(0xffb4afc1),
+          iconColor: lime,
+          side: edge,
           minimumSize: min,
-          shape: shape,
+          shape: const StadiumBorder(),
           textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(style: secondary),
       textButtonTheme: TextButtonThemeData(
         style: TextButton.styleFrom(
-          foregroundColor: ink,
+          foregroundColor: foreground,
           minimumSize: const Size(44, 44),
           textStyle: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
         ),
@@ -123,9 +114,9 @@ abstract final class StageGlass {
       ),
       sliderTheme: base.sliderTheme.copyWith(
         trackHeight: 4,
-        thumbColor: ink,
-        activeTrackColor: violet,
-        inactiveTrackColor: const Color(0xffe6e2f1),
+        thumbColor: foreground,
+        activeTrackColor: lime,
+        inactiveTrackColor: const Color(0x52d7cfff),
         thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 10),
         padding: const EdgeInsets.symmetric(horizontal: 10),
       ),
@@ -169,80 +160,25 @@ class GlassPage extends StatelessWidget {
   Widget build(BuildContext context) => Theme(
     data: StageGlass.theme(context),
     child: AnnotatedRegion<SystemUiOverlayStyle>(
-      value: SystemUiOverlayStyle.dark,
-      child: ColoredBox(
-        color: StageGlass.paper,
-        child: Stack(
-          children: [
-            const Positioned.fill(
-              child: RepaintBoundary(
-                child: CustomPaint(painter: _StageLight()),
+      value: SystemUiOverlayStyle.light,
+      child: PracticeBackdrop(
+        PracticeScene.plans,
+        child: Scaffold(
+          backgroundColor: Colors.transparent,
+          appBar: appBar,
+          body: SafeArea(
+            top: appBar == null,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: SizedBox.expand(child: body),
               ),
             ),
-            Scaffold(
-              backgroundColor: Colors.transparent,
-              appBar: appBar,
-              body: SafeArea(
-                top: appBar == null,
-                child: Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 760),
-                    child: SizedBox.expand(child: body),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     ),
   );
-}
-
-class _StageLight extends CustomPainter {
-  const _StageLight();
-  @override
-  void paint(Canvas canvas, Size size) {
-    final width = size.width,
-        height = math.min(444.0, math.max(size.height * .46, 290.0));
-    if (size.isEmpty) return;
-    void spot(Offset center, double x, double y, Color color) {
-      canvas.save();
-      canvas.translate(center.dx, center.dy);
-      canvas.scale(x, y);
-      const bounds = Rect.fromLTWH(-1, -1, 2, 2);
-      canvas.drawRect(
-        bounds,
-        Paint()
-          ..shader = RadialGradient(
-            colors: [
-              color,
-              color.withValues(alpha: .77),
-              color.withValues(alpha: .26),
-              color.withValues(alpha: 0),
-            ],
-            stops: const [0, .31, .72, 1],
-          ).createShader(bounds),
-      );
-      canvas.restore();
-    }
-
-    spot(
-      Offset(width * .93, height * .33),
-      width * .84,
-      height * .72,
-      const Color(0xffa08af5),
-    );
-    spot(
-      Offset(width * .06, height * .09),
-      width * .64,
-      height * .60,
-      const Color(0xffc5f39f),
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _StageLight oldDelegate) => false;
 }
 
 /// Keeps the primary action near the bottom on taller devices without
@@ -263,9 +199,9 @@ class GlassScroll extends StatelessWidget {
     builder: (context, box) => SingleChildScrollView(
       controller: controller,
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-      padding: const EdgeInsets.fromLTRB(20, 6, 20, 18),
+      padding: const EdgeInsets.fromLTRB(20, 6, 20, 20),
       child: ConstrainedBox(
-        constraints: BoxConstraints(minHeight: math.max(0, box.maxHeight - 24)),
+        constraints: BoxConstraints(minHeight: math.max(0, box.maxHeight - 26)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -275,7 +211,21 @@ class GlassScroll extends StatelessWidget {
               children: children,
             ),
             if (footer != null)
-              Padding(padding: const EdgeInsets.only(top: 18), child: footer),
+              Padding(
+                padding: const EdgeInsets.only(top: 18),
+                child: TextButtonTheme(
+                  data: TextButtonThemeData(
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 46),
+                      backgroundColor: const Color(0xe8f9f8ff),
+                      foregroundColor: StageGlass.ink,
+                      disabledForegroundColor: Studio.muted,
+                      shape: const StadiumBorder(),
+                    ),
+                  ),
+                  child: footer!,
+                ),
+              ),
           ],
         ),
       ),
@@ -298,7 +248,10 @@ class GlassPanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Material(
     color: selected ? StageGlass.selected : StageGlass.panel,
-    borderRadius: StageGlass.radius,
+    shape: RoundedRectangleBorder(
+      borderRadius: StageGlass.radius,
+      side: BorderSide(color: selected ? StageGlass.violet : Studio.edge),
+    ),
     clipBehavior: Clip.antiAlias,
     child: InkWell(
       onTap: onTap,
@@ -340,7 +293,7 @@ class GlassRow extends StatelessWidget {
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
                     fontSize: large ? 20 : 16,
-                    color: StageGlass.ink,
+                    color: StageGlass.foreground,
                   ),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -368,6 +321,24 @@ class GlassRow extends StatelessWidget {
   );
 }
 
+/// Also legible on the lavender end of the backdrop as a long list scrolls.
+class GlassHint extends StatelessWidget {
+  const GlassHint(
+    this.text, {
+    this.center = false,
+    this.error = false,
+    super.key,
+  });
+  final String text;
+  final bool center, error;
+
+  @override
+  Widget build(BuildContext context) => GlassPanel(
+    padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+    child: GlassCopy(text, center: center, error: error),
+  );
+}
+
 class GlassCopy extends StatelessWidget {
   const GlassCopy(
     this.text, {
@@ -388,7 +359,7 @@ class GlassCopy extends StatelessWidget {
       fontWeight: heading ? FontWeight.w600 : FontWeight.w400,
       color: error
           ? Theme.of(context).colorScheme.error
-          : (heading ? StageGlass.ink : StageGlass.muted),
+          : (heading ? StageGlass.foreground : StageGlass.muted),
     ),
   );
 }
@@ -402,16 +373,19 @@ Future<T?> showGlassSheet<T>(BuildContext context, WidgetBuilder builder) =>
       backgroundColor: StageGlass.paper,
       builder: (context) => Theme(
         data: StageGlass.theme(context),
-        child: SafeArea(
-          top: false,
-          child: SingleChildScrollView(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              0,
-              20,
-              18 + MediaQuery.viewInsetsOf(context).bottom,
+        child: Material(
+          type: MaterialType.transparency,
+          child: SafeArea(
+            top: false,
+            child: SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                0,
+                20,
+                18 + MediaQuery.viewInsetsOf(context).bottom,
+              ),
+              child: Builder(builder: builder),
             ),
-            child: builder(context),
           ),
         ),
       ),

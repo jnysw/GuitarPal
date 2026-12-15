@@ -3,7 +3,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-import 'presentation/light_glass.dart';
+import 'presentation/stage_glass.dart';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -453,14 +453,14 @@ class _PerformanceExportScreenState
                   : '立体声  ·  仅我的录音，沿用回听时保存的录音音量',
             ),
             const SizedBox(height: 12),
-            const GlassCopy('音频在本机生成，原始录音保持不变。导出不计入练习时长。'),
+            const GlassHint('音频在本机生成，原始录音保持不变。导出不计入练习时长。'),
           ],
           if (_message.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 12),
               child: Semantics(
                 liveRegion: true,
-                child: GlassCopy(_message, error: _failed, center: true),
+                child: GlassHint(_message, error: _failed, center: true),
               ),
             ),
         ],
@@ -484,6 +484,7 @@ class _PerformanceExportScreenState
         icon: const Icon(Icons.share_outlined),
         label: const Text('系统分享'),
       ),
+      const SizedBox(height: 10),
       TextButton.icon(
         key: const Key('performance_export_render'),
         onPressed: _busy ? null : _editSettings,

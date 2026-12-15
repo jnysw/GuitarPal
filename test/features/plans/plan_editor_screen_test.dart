@@ -29,6 +29,58 @@ void main() {
   tearDown(() => database.close());
 
   testWidgets(
+    'new A-B ranges validate against the video and bind to the saved plan',
+    (tester) async {
+      await _seedSourceAndSegment(
+        database,
+        duration: const Duration(seconds: 12),
+      );
+      await _pumpEditor(
+        tester,
+        database,
+        initialSourceId: 'source-1',
+        withBackRoute: true,
+      );
+      Future<void> tap(Key key) async {
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(key));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(key));
+        await tester.pumpAndSettle();
+      }
+
+      await tap(PlanEditorKeys.segmentDropdown);
+      await tap(const Key('plan_create_segment'));
+      final range = tester.widget<RangeSlider>(
+        find.byKey(const Key('plan_segment_range')),
+      );
+      expect(range.max, 12000);
+      expect(range.values.end, 12000);
+      range.onChanged!(const RangeValues(1510, 7650));
+      await tester.pumpAndSettle();
+      expect(find.text('0:01.51'), findsOneWidget);
+      final end = find.byKey(const Key('practice_segment_editor_end'));
+      await tester.enterText(end, '0:12.001');
+      await tap(const Key('practice_segment_editor_save'));
+      expect(find.textContaining('B 点不能超过曲目时长'), findsOneWidget);
+      expect(
+        (await database.select(database.practiceSegments).get()),
+        hasLength(1),
+      );
+      await tester.enterText(end, '0:11.957');
+      await tap(const Key('practice_segment_editor_save'));
+      await tap(PlanEditorKeys.saveButton);
+      final plan = (await database.select(database.practicePlans).get()).single;
+      final selection = await DriftPracticeSegmentRepository(database)
+          .getById(plan.segmentId!);
+      expect(selection?.start, const Duration(milliseconds: 1510));
+      expect(selection?.end, const Duration(milliseconds: 11957));
+      expect(selection?.sourceId, plan.sourceId);
+      await _disposeEditor(tester);
+    },
+  );
+
+  testWidgets(
     'preselects a segment, switches goal type, and saves through real Drift',
     (tester) async {
       await _seedSourceAndSegment(database);
@@ -40,15 +92,30 @@ void main() {
         withBackRoute: true,
       );
 
-      final sourceDropdown = tester.widget<DropdownButtonFormField<String>>(
-        find.byKey(PlanEditorKeys.sourceDropdown),
+      expect(
+        find.descendant(
+          of: find.byKey(PlanEditorKeys.sourceDropdown),
+          matching: find.text('指弹教程'),
+        ),
+        findsOneWidget,
       );
-      final segmentDropdown = tester.widget<DropdownButtonFormField<String>>(
-        find.byKey(PlanEditorKeys.segmentDropdown),
+      expect(
+        find.descendant(
+          of: find.byKey(PlanEditorKeys.segmentDropdown),
+          matching: find.text('第一句 · 00:03 – 00:08'),
+        ),
+        findsOneWidget,
       );
-      expect(sourceDropdown.initialValue, 'source-1');
-      expect(segmentDropdown.initialValue, 'segment-1');
-      expect(find.text('第一句 · 0:03–0:08'), findsOneWidget);
+      await tester.tap(find.byKey(PlanEditorKeys.segmentDropdown));
+      await tester.pumpAndSettle();
+      expect(find.text('使用此片段'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('scope_full')));
+      await tester.pumpAndSettle();
+      expect(find.text('使用整曲'), findsOneWidget);
+      // Dismissing a different provisional range must not overwrite the field.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.text('第一句 · 00:03 – 00:08'), findsOneWidget);
 
       await tester.ensureVisible(find.byKey(PlanEditorKeys.goalTypeControl));
       await tester.tap(find.text('练习分钟'));
@@ -273,7 +340,10 @@ Future<void> _disposeEditor(WidgetTester tester) async {
   await tester.pump(const Duration(milliseconds: 1));
 }
 
-Future<void> _seedSourceAndSegment(db.AppDatabase database) async {
+Future<void> _seedSourceAndSegment(
+  db.AppDatabase database, {
+  Duration? duration,
+}) async {
   final now = DateTime.utc(2026, 10, 13, 8);
   await DriftPracticeSourceRepository(database).save(
     PracticeSource(
@@ -281,6 +351,7 @@ Future<void> _seedSourceAndSegment(db.AppDatabase database) async {
       platform: SourcePlatform.bilibili,
       kind: SourceKind.webReference,
       title: '指弹教程',
+      duration: duration,
       createdAt: now,
       updatedAt: now,
     ),

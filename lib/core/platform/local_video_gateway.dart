@@ -9,6 +9,7 @@ class LocalVideoFileInfo {
     required this.displayName,
     required this.sizeBytes,
     required this.duration,
+    this.previewJpeg,
     this.width,
     this.height,
   });
@@ -17,6 +18,7 @@ class LocalVideoFileInfo {
   final String displayName;
   final int sizeBytes;
   final Duration duration;
+  final Uint8List? previewJpeg;
   final int? width;
   final int? height;
 }
@@ -89,6 +91,7 @@ class MethodChannelLocalVideoGateway implements LocalVideoGateway {
       duration: Duration(
         milliseconds: _toInt(value['durationMilliseconds']) ?? 0,
       ),
+      previewJpeg: value['previewJpeg'] as Uint8List?,
       width: _toInt(value['width']),
       height: _toInt(value['height']),
     );

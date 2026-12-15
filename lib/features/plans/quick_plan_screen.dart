@@ -13,6 +13,7 @@ import '../library/domain/song_progress.dart';
 import '../library/practice_source_providers.dart';
 import '../segments/practice_segment_providers.dart';
 import 'practice_plan_providers.dart';
+import 'widgets/plan_pickers.dart';
 
 /// The library shortcut creates a single practice day. Repeat schedules,
 /// loop goals and reminders remain available in the full editor.
@@ -101,28 +102,19 @@ class _QuickPlanScreenState extends ConsumerState<QuickPlanScreen> {
     if (result != null && mounted) setState(() => _minutes = result);
   }
 
-  Future<void> _chooseSegment(List<PracticeSegment> items) async {
-    final id = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (final segment in items)
-              ListTile(
-                title: Text(segment.title),
-                subtitle: Text(songRange(segment.start, segment.end)),
-                trailing: segment.id == _segmentId
-                    ? const Icon(Icons.check)
-                    : null,
-                onTap: () => Navigator.pop(context, segment.id),
-              ),
-          ],
-        ),
-      ),
+  Future<void> _chooseSegment(
+    PracticeSource song,
+    List<PracticeSegment> items,
+  ) async {
+    final selection = await pickPlanScope(
+      context,
+      ref,
+      song,
+      items,
+      _segmentId,
+      instant: true,
     );
-    if (id != null && mounted) setState(() => _segmentId = id);
+    if (mounted && selection != null) setState(() => _segmentId = selection.id);
   }
 
   Widget _week(CalendarDate today) {
@@ -316,8 +308,8 @@ class _QuickPlanScreenState extends ConsumerState<QuickPlanScreen> {
                   '重复、提醒与循环目标',
                   !valid || _busy
                       ? null
-                      : () {
-                          context.pushReplacement(
+                      : () async {
+                          final saved = await context.push<bool>(
                             Uri(
                               path: '/plans/new',
                               queryParameters: {
@@ -331,6 +323,13 @@ class _QuickPlanScreenState extends ConsumerState<QuickPlanScreen> {
                               name: _name(song, segment),
                             ),
                           );
+                          if (saved == true && context.mounted) {
+                            if (context.canPop()) {
+                              context.pop();
+                            } else {
+                              context.go('/plans');
+                            }
+                          }
                         },
                   plain: true,
                 ),
@@ -451,7 +450,9 @@ class _QuickPlanScreenState extends ConsumerState<QuickPlanScreen> {
                   const Divider(height: 1, indent: 16, endIndent: 16),
                   ListTile(
                     key: const Key('plan_choose_segment'),
-                    onTap: items.isEmpty ? null : () => _chooseSegment(items),
+                    onTap: segments.isLoading
+                        ? null
+                        : () => _chooseSegment(song, items),
                     leading: Icon(
                       segment != null
                           ? Icons.radio_button_checked
@@ -461,19 +462,18 @@ class _QuickPlanScreenState extends ConsumerState<QuickPlanScreen> {
                           : PracticeColors.secondary,
                     ),
                     title: Text(
-                      segment?.title ?? (items.isEmpty ? '暂无已存片段' : '选择练习片段'),
+                      segment?.title ??
+                          (items.isEmpty ? '新建 A-B 片段' : '选择练习片段'),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
                     subtitle: segment == null
                         ? null
                         : Text(songRange(segment.start, segment.end)),
-                    trailing: items.isEmpty
-                        ? null
-                        : const Icon(
-                            Icons.chevron_right_rounded,
-                            color: PracticeColors.violet,
-                          ),
+                    trailing: const Icon(
+                      Icons.chevron_right_rounded,
+                      color: PracticeColors.violet,
+                    ),
                   ),
                 ],
               ),

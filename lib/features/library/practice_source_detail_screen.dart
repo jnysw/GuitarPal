@@ -106,7 +106,7 @@ class _SourceDetailView extends ConsumerWidget {
         title: const Text('删除练习内容？'),
         content: Text(
           source.platform == SourcePlatform.local
-              ? '「${source.title}」、其练习片段和 GuitarPal 保存的视频副本将从本机移除。'
+              ? '「${source.title}」、其练习片段和 MelPal 保存的视频副本将从本机移除。'
               : '「${source.title}」及其练习片段将从本机移除。',
         ),
         actions: [
@@ -448,6 +448,16 @@ class _SourceDetailView extends ConsumerWidget {
                       const SizedBox(height: 12),
                       PracticeRecordingList(
                         sourceId: source.id,
+                        onOpenPerformance: (id) {
+                          final router = GoRouter.of(context);
+                          Navigator.pop(sheet);
+                          router.push(
+                            Uri(
+                              path: '/performance/review',
+                              queryParameters: {'takeId': id},
+                            ).toString(),
+                          );
+                        },
                         segments: rows ?? const [],
                         canStartPractice: _canPracticeInline,
                         onStartPractice: _canPracticeInline

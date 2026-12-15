@@ -8,10 +8,13 @@ import 'package:guitar_pal/core/database/database_providers.dart';
 import 'package:guitar_pal/core/platform/practice_reminder_gateway.dart';
 import 'package:guitar_pal/domain/practice_plan/calendar_date.dart';
 import 'package:guitar_pal/domain/practice_plan/practice_plan.dart';
+import 'package:guitar_pal/domain/practice_plan/daily_reminders.dart';
 import 'package:guitar_pal/domain/practice_plan/reminder_time.dart';
 import 'package:guitar_pal/domain/practice_source/practice_source.dart';
 import 'package:guitar_pal/features/library/data/drift_practice_source_repository.dart';
 import 'package:guitar_pal/features/plans/data/drift_practice_plan_repository.dart';
+import 'package:guitar_pal/features/plans/daily_reminders_screen.dart';
+import 'package:guitar_pal/features/plans/data/daily_reminder_store.dart';
 import 'package:guitar_pal/features/plans/practice_reminder_providers.dart';
 import 'package:guitar_pal/features/plans/practice_reminder_settings_screen.dart';
 
@@ -19,6 +22,78 @@ final _saveReminder = find.byKey(const Key('save_reminder_settings'));
 final _cancelReminder = find.byKey(const Key('cancel_reminder_settings'));
 
 void main() {
+  testWidgets(
+    'daily permission denial retains preferences without creating a plan',
+    (tester) async {
+      final database = db.AppDatabase(NativeDatabase.memory());
+      addTearDown(database.close);
+      final store = _DailyStore();
+      final gateway = _FakeReminderGateway()
+        ..permission = ReminderPermissionStatus.denied;
+      final results = <String?>[];
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            databaseProvider.overrideWithValue(database),
+            practiceReminderGatewayProvider.overrideWithValue(gateway),
+            dailyReminderStoreProvider.overrideWithValue(store),
+          ],
+          child: PracticeReminderCoordinator(
+            child: MaterialApp(
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => TextButton(
+                    onPressed: () async => results.add(
+                      await Navigator.of(context).push<String>(
+                        MaterialPageRoute(
+                          builder: (_) => const DailyRemindersScreen(),
+                        ),
+                      ),
+                    ),
+                    child: const Text('设置'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Future<void> tap(Finder finder) async {
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      await tester.pumpAndSettle();
+      expect(gateway.daily.schedules, isEmpty);
+      await tap(find.text('设置'));
+      final morning = find.byKey(const Key('daily_morning'));
+      expect(tester.widget<SwitchListTile>(morning).value, isFalse);
+      expect(tester.widget<SwitchListTile>(morning).onChanged, isNull);
+      await tap(find.byKey(const Key('daily_enabled')));
+      expect(tester.widget<SwitchListTile>(morning).value, isTrue);
+      await tap(find.byKey(const Key('daily_evening')));
+      await tap(find.byKey(const Key('daily_morning')));
+      expect(find.text('请至少选择一个时段，或关闭早晚通知'), findsOneWidget);
+      await tap(find.byKey(const Key('daily_morning')));
+      await tap(find.byKey(const Key('daily_save')));
+      expect(results.single, contains('允许通知'));
+      expect(gateway.permissionRequests, 1);
+      expect(gateway.daily.summary, '08:50');
+      expect(store.settings.evening, isFalse);
+      await tap(find.text('设置'));
+      await tap(find.byKey(const Key('daily_enabled')));
+      await tap(find.byKey(const Key('daily_save')));
+      expect(gateway.daily.schedules, isEmpty);
+      expect(gateway.permissionRequests, 1);
+      expect(gateway.lastSynchronizedPlans, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
+
   testWidgets('empty reminder center offers to create a plan', (tester) async {
     final database = db.AppDatabase(NativeDatabase.memory());
     addTearDown(database.close);
@@ -45,6 +120,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('还没有可设置提醒的练习计划。'), findsOneWidget);
+    await tester.ensureVisible(find.text('新建计划'));
     await tester.tap(find.text('新建计划'));
     await tester.pumpAndSettle();
     expect(find.text('计划编辑器哨兵'), findsOneWidget);
@@ -170,6 +246,7 @@ void main() {
     final newDay = find.byKey(ValueKey('reminder_weekday_${newDate.weekday}'));
     final scheduledDate = '${newDate.year}/${newDate.month}/${newDate.day}';
     await tester.ensureVisible(edit);
+    await tester.ensureVisible(edit);
     await tester.tap(edit);
     await tester.pumpAndSettle();
     expect(tester.widget<FilterChip>(originalDay).selected, isTrue);
@@ -274,6 +351,7 @@ Future<void> _pumpSettings(
       overrides: [
         databaseProvider.overrideWithValue(database),
         practiceReminderGatewayProvider.overrideWithValue(gateway),
+        dailyReminderProvider.overrideWith((ref) => const DailyReminders()),
       ],
       child: const PracticeReminderCoordinator(
         child: MaterialApp(home: PracticeReminderSettingsScreen()),
@@ -283,6 +361,14 @@ Future<void> _pumpSettings(
   await tester.pumpAndSettle();
 }
 
+final class _DailyStore extends DailyReminderStore {
+  DailyReminders settings = const DailyReminders();
+  @override
+  Future<DailyReminders> load() async => settings;
+  @override
+  Future<void> save(DailyReminders value) async => settings = value;
+}
+
 final class _FakeReminderGateway extends MethodChannelPracticeReminderGateway {
   ReminderPermissionStatus permission = ReminderPermissionStatus.granted;
   bool exactAlarmsAllowed = true;
@@ -290,6 +376,7 @@ final class _FakeReminderGateway extends MethodChannelPracticeReminderGateway {
   int notificationSettingsOpened = 0;
   int exactAlarmSettingsOpened = 0;
   int synchronizations = 0;
+  DailyReminders daily = const DailyReminders();
   List<PracticePlan> lastSynchronizedPlans = [];
 
   @override
@@ -317,7 +404,11 @@ final class _FakeReminderGateway extends MethodChannelPracticeReminderGateway {
   }
 
   @override
-  Future<void> synchronize(Iterable<PracticePlan> plans) async {
+  Future<void> synchronize(
+    Iterable<PracticePlan> plans, {
+    DailyReminders daily = const DailyReminders(),
+  }) async {
+    this.daily = daily;
     synchronizations += 1;
     lastSynchronizedPlans = plans.toList();
   }

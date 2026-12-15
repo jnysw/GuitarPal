@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'presentation/light_glass.dart';
+import 'presentation/stage_glass.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -141,7 +141,10 @@ class _LinkState extends ConsumerState<PerformancePlanLinkScreen> {
       footer: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_message != null) GlassCopy(_message!, error: true),
+          if (_message != null) ...[
+            GlassHint(_message!, error: true),
+            const SizedBox(height: 10),
+          ],
           if (plans.isNotEmpty)
             FilledButton(
               key: const Key('performance_link_save'),
@@ -154,6 +157,7 @@ class _LinkState extends ConsumerState<PerformancePlanLinkScreen> {
                   : null,
               child: Text(_saving ? '正在保存…' : '保存关联'),
             ),
+          if (recording.planId != null) const SizedBox(height: 10),
           if (recording.planId != null)
             TextButton(
               key: const Key('performance_link_remove'),

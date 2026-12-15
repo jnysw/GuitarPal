@@ -30,6 +30,8 @@ class AppSettingsController {
     return _save(_value.copyWith(defaultPlaybackSpeed: speed));
   }
 
+  Future<void> saveSettings(AppSettings settings) => _save(settings);
+
   Future<void> restoreDefaults() => _save(AppSettings.defaults);
 
   Future<void> _load() async {

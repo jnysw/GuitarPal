@@ -27,7 +27,11 @@ import 'performance_stage_controller_test.dart'
     show StagePlayer, StageStore, StageSessions;
 
 void main() {
-  for (final size in [const Size(320, 568), const Size(568, 320)]) {
+  for (final size in [
+    const Size(320, 568),
+    const Size(568, 320),
+    const Size(874, 402),
+  ]) {
     testWidgets('stage fits $size at 2x text with reduced motion', (
       tester,
     ) async {

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import 'presentation/light_glass.dart';
+import 'presentation/stage_glass.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -352,8 +352,8 @@ class _PerformanceTakesState extends ConsumerState<PerformanceTakesScreen> {
         trailing: _selecting
             ? selected
                   ? CircleAvatar(
-                      backgroundColor: StageGlass.ink,
-                      foregroundColor: Colors.white,
+                      backgroundColor: StageGlass.lime,
+                      foregroundColor: StageGlass.ink,
                       radius: 18,
                       child: Text(index == 0 ? 'A' : 'B'),
                     )
