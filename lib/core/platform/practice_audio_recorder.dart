@@ -61,7 +61,17 @@ abstract interface class PracticeAudioRecorder {
   Future<void> deleteRecording(String relativePath);
 }
 
-class MethodChannelPracticeAudioRecorder implements PracticeAudioRecorder {
+/// Standalone plan results use the device microphone without the practice
+/// player. Support is optional for recorders without a live meter or pause.
+abstract interface class PlanCaptureControls {
+  Future<void> startOutcome(String id);
+  Future<void> setPaused(bool paused);
+  Future<double?> inputLevel();
+  Future<PracticeAudioRecordingResult> recoverOutcome(String id);
+}
+
+class MethodChannelPracticeAudioRecorder
+    implements PracticeAudioRecorder, PlanCaptureControls {
   const MethodChannelPracticeAudioRecorder([
     this._channel = const MethodChannel(
       'com.guitarpal/practice_audio_recording',
@@ -94,7 +104,35 @@ class MethodChannelPracticeAudioRecorder implements PracticeAudioRecorder {
 
   @override
   Future<PracticeAudioRecordingResult> stop() async {
-    final value = await _channel.invokeMapMethod<String, Object?>('stop');
+    return _decodeResult(
+      await _channel.invokeMapMethod<String, Object?>('stop'),
+    );
+  }
+
+  @override
+  Future<void> startOutcome(String id) async {
+    await _channel.invokeMethod<Object?>('startOutcome', {'recordingId': id});
+  }
+
+  @override
+  Future<void> setPaused(bool paused) =>
+      _channel.invokeMethod<void>('pauseOutcome', {'paused': paused});
+
+  @override
+  Future<double?> inputLevel() async {
+    final value = await _channel.invokeMethod<num>('captureLevel');
+    return value?.toDouble().clamp(0.0, 1.0);
+  }
+
+  @override
+  Future<PracticeAudioRecordingResult> recoverOutcome(String id) async =>
+      _decodeResult(
+        await _channel.invokeMapMethod<String, Object?>('recoverOutcome', {
+          'recordingId': id,
+        }),
+      );
+
+  PracticeAudioRecordingResult _decodeResult(Map<String, Object?>? value) {
     if (value == null) {
       throw const FormatException('没有收到录音文件信息');
     }

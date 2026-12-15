@@ -17,6 +17,26 @@ void main() {
 
   tearDown(() => database.close());
 
+  test(
+    'two plans for a song can each resume their own unfinished take',
+    () async {
+      await repository.saveDraft(
+        _recording(id: 'old', recordedHour: 8).copyWith(planId: 'plan-a'),
+      );
+      await repository.saveDraft(
+        _recording(id: 'new', recordedHour: 9).copyWith(planId: 'plan-b'),
+      );
+      await repository.saveDraft(_recording(id: 'song', recordedHour: 10));
+      Future<String?> latest([String? id]) async =>
+          (await repository.watchLatestDraft('source-1', planId: id).first)?.id;
+      expect(await latest('plan-a'), 'old');
+      expect(await latest('plan-b'), 'new');
+      expect(await latest('plan-c'), isNull);
+      expect(await latest(), 'song');
+      expect(await repository.watchAll().first, isEmpty);
+    },
+  );
+
   test('saves, watches, updates, and deletes source recordings', () async {
     final recording = _recording(id: 'take-1', recordedHour: 9);
     final newer = _recording(id: 'take-2', recordedHour: 10);
@@ -35,6 +55,38 @@ void main() {
     await repository.delete('take-1');
     expect(await repository.getById('take-1'), isNull);
   });
+
+  test(
+    'keeps drafts out of saved history and promotes the same audio once',
+    () async {
+      final draft = _recording(
+        id: 'draft',
+        recordedHour: 9,
+      ).copyWith(planId: 'plan-1');
+      await repository.saveDraft(draft);
+      expect(
+        (await repository.watchLatestDraft('source-1').first)?.id,
+        draft.id,
+      );
+      expect(await repository.watchLatestDraft('another-source').first, isNull);
+      expect(await repository.watchAll().first, isEmpty);
+      expect(await repository.watchBySource('source-1').first, isEmpty);
+      expect(await repository.watchByPlan('plan-1').first, isEmpty);
+      expect(await repository.getById(draft.id), isNull);
+
+      final saved = draft.copyWith(
+        kind: domain.PracticeRecordingKind.planOutcome,
+      );
+      await repository.save(saved);
+      await repository.saveDraft(draft.copyWith(title: '过期草稿'));
+      expect(await repository.deleteDraft(draft), isFalse);
+      expect(await repository.watchLatestDraft('source-1').first, isNull);
+      final restored = (await repository.watchAll().first).single;
+      expect(restored.id, draft.id);
+      expect(restored.kind, domain.PracticeRecordingKind.planOutcome);
+      expect(restored.filePath, draft.filePath);
+    },
+  );
 
   test('keeps a plan outcome snapshot after its plan is deleted', () async {
     final now = DateTime.utc(2026, 10, 14, 10);

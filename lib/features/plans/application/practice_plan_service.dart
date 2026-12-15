@@ -82,6 +82,26 @@ class PracticePlanService {
 
   Future<void> delete(PracticePlan plan) => _repository.delete(plan.id);
 
+  Future<PracticePlan> updateReminder(
+    PracticePlan plan,
+    ReminderTime? reminderTime, {
+    Set<int>? repeatWeekdays,
+  }) async {
+    if (repeatWeekdays?.isEmpty == true) {
+      throw const FormatException('请至少选择一个练习日');
+    }
+    final current = await _repository.getById(plan.id);
+    if (current == null) throw const FormatException('练习计划已不存在');
+
+    final updated = current.copyWith(
+      reminderTime: reminderTime,
+      repeatWeekdays: repeatWeekdays,
+      updatedAt: _clock().toUtc(),
+    );
+    await _repository.save(updated);
+    return updated;
+  }
+
   void _validateInput(
     String name,
     PracticeGoal goal,

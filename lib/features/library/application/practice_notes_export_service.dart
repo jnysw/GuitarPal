@@ -71,10 +71,10 @@ class PracticeNotesExportService {
     buffer
       ..writeln()
       ..writeln('---')
-      ..writeln('由 GuitarPal 导出');
+      ..writeln('由 MelPal 导出');
 
     return PracticeNotesExport(
-      subject: '${_singleLine(source.title)} · GuitarPal 练习笔记',
+      subject: '${_singleLine(source.title)} · MelPal 练习笔记',
       markdown: buffer.toString().trimRight(),
     );
   }
@@ -97,6 +97,7 @@ String _platformLabel(SourcePlatform platform) {
     SourcePlatform.youtube => 'YouTube',
     SourcePlatform.bilibili => 'B站',
     SourcePlatform.douyin => '抖音',
+    SourcePlatform.instagram => 'Instagram',
     SourcePlatform.xiaohongshu => '小红书',
     SourcePlatform.genericWeb => '网页链接',
   };

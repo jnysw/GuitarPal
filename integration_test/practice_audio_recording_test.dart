@@ -8,6 +8,47 @@ import 'package:integration_test/integration_test.dart';
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets('plan take can pause, resume and recover its encoded duration', (
+    tester,
+  ) async {
+    if (!Platform.isAndroid) return;
+    const recorder = MethodChannelPracticeAudioRecorder();
+    final id = 'plan_${DateTime.now().microsecondsSinceEpoch}';
+    String? savedPath;
+    addTearDown(() async {
+      if (await recorder.isRecording()) await recorder.cancel();
+      if (savedPath != null) await recorder.deleteRecording(savedPath);
+    });
+    expect(
+      await recorder.permissionStatus(),
+      MicrophonePermissionStatus.granted,
+    );
+    await recorder.startOutcome(id);
+    final clock = Stopwatch()..start();
+    await Future<void>.delayed(const Duration(milliseconds: 1050));
+    expect(await recorder.inputLevel(), inInclusiveRange(0, 1));
+    await recorder.setPaused(true);
+    await Future<void>.delayed(const Duration(milliseconds: 1300));
+    await recorder.setPaused(false);
+    await Future<void>.delayed(const Duration(milliseconds: 950));
+    final result = await recorder.stop();
+    savedPath = result.relativePath;
+    // Do not bill a pause as practice time. Allow encoder priming and OS
+    // scheduling overhead when comparing the file with the wall clock.
+    expect(result.duration, greaterThan(const Duration(milliseconds: 1400)));
+    expect(
+      result.duration,
+      lessThan(clock.elapsed - const Duration(milliseconds: 750)),
+    );
+    final recovered = await recorder.recoverOutcome(id);
+    expect(recovered.relativePath, result.relativePath);
+    expect(
+      recovered.duration.inMilliseconds,
+      closeTo(result.duration.inMilliseconds, 100),
+    );
+    expect(await recorder.inputLevel(), isNull);
+  });
+
   testWidgets('records, commits, resolves, and deletes a private M4A file', (
     tester,
   ) async {

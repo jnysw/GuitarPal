@@ -29,6 +29,9 @@ class BilibiliWebPlaybackController extends ChangeNotifier {
   String? playerError;
 
   bool _loopSeekInProgress = false;
+  int _pendingManualSeeks = 0;
+  int _pauseRevision = 0;
+  bool _playIntent = false;
   bool _disposed = false;
 
   static const String bridgeScript = r'''
@@ -49,6 +52,8 @@ class BilibiliWebPlaybackController extends ChangeNotifier {
         ? (video.muted ? 0 : video.volume)
         : 1,
       playing: !!video && !video.paused && !video.ended,
+      ended: !!video && video.ended,
+      seeking: !!video && video.seeking,
       error: error || null,
     };
     window.GuitarPalPlayer?.postMessage(JSON.stringify(payload));
@@ -65,7 +70,7 @@ class BilibiliWebPlaybackController extends ChangeNotifier {
     boundVideo = video;
 
     const emit = (event) => post(event, video, null);
-    ['loadedmetadata', 'durationchange', 'play', 'pause', 'ratechange', 'volumechange', 'ended']
+    ['loadedmetadata', 'durationchange', 'play', 'pause', 'ratechange', 'volumechange', 'ended', 'seeking', 'seeked']
       .forEach((event) => video.addEventListener(event, () => emit(event)));
     video.addEventListener('timeupdate', () => {
       const now = Date.now();
@@ -162,9 +167,23 @@ class BilibiliWebPlaybackController extends ChangeNotifier {
         volume = normalizePlaybackVolume(reportedVolume.toDouble());
       }
       isPlaying = decoded['playing'] == true;
+      final ended = decoded['ended'] == true || event == 'ended';
+      if (isPlaying) _playIntent = true;
+      if (event == 'pause' && !ended) _playIntent = false;
       final error = decoded['error'];
       playerError = error is String && error.isNotEmpty ? error : null;
-      _applyLoopIfNeeded();
+      final seeking =
+          decoded['seeking'] == true ||
+          event == 'seek' ||
+          event == 'seeking' ||
+          event == 'seeked';
+      if (seeking) {
+        if (!_loopSeekInProgress && _pendingManualSeeks == 0) {
+          loopController.onManualSeek(position);
+        }
+      } else {
+        _applyLoopIfNeeded(resumeAtEnd: ended && _playIntent);
+      }
       _notify();
     } on FormatException {
       // Ignore malformed messages from the untrusted web page.
@@ -172,10 +191,13 @@ class BilibiliWebPlaybackController extends ChangeNotifier {
   }
 
   Future<void> play() async {
+    _playIntent = true;
     await _executor.runJavaScript('window.GuitarPalControl?.play();');
   }
 
   Future<void> pause() async {
+    _playIntent = false;
+    _pauseRevision++;
     await _executor.runJavaScript('window.GuitarPalControl?.pause();');
   }
 
@@ -186,6 +208,16 @@ class BilibiliWebPlaybackController extends ChangeNotifier {
 
   Future<void> seek(Duration value) async {
     final target = _clampPosition(value);
+    loopController.onManualSeek(target);
+    _pendingManualSeeks++;
+    try {
+      await _seekTo(target);
+    } finally {
+      _pendingManualSeeks--;
+    }
+  }
+
+  Future<void> _seekTo(Duration target) async {
     position = target;
     _notify();
     await _executor.runJavaScript(
@@ -255,18 +287,30 @@ class BilibiliWebPlaybackController extends ChangeNotifier {
     await seek(range.start);
   }
 
-  void _applyLoopIfNeeded() {
-    if (_loopSeekInProgress) return;
-    final target = loopController.seekTargetFor(position);
+  void _applyLoopIfNeeded({required bool resumeAtEnd}) {
+    if (_loopSeekInProgress || _pendingManualSeeks != 0) return;
+    final target = loopController.seekTargetFor(
+      position,
+      isAdvancing: isPlaying || resumeAtEnd,
+    );
     if (target == null) return;
     _loopSeekInProgress = true;
-    unawaited(_seekForLoop(target));
+    unawaited(_seekForLoop(target, resumeAtEnd: resumeAtEnd));
   }
 
-  Future<void> _seekForLoop(Duration target) async {
+  Future<void> _seekForLoop(
+    Duration target, {
+    required bool resumeAtEnd,
+  }) async {
+    final pauseRevision = _pauseRevision;
     try {
-      await seek(target);
-      if (isPlaying) await play();
+      if (_disposed) return;
+      await _seekTo(target);
+      if (!_disposed &&
+          pauseRevision == _pauseRevision &&
+          (isPlaying || resumeAtEnd)) {
+        await play();
+      }
       await Future<void>.delayed(const Duration(milliseconds: 250));
     } on Object catch (error) {
       if (!_disposed) {

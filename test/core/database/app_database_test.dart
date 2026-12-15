@@ -14,8 +14,8 @@ void main() {
     await database.close();
   });
 
-  test('schema version includes practice recordings', () {
-    expect(database.schemaVersion, 8);
+  test('schema version includes song collections and archiving', () {
+    expect(database.schemaVersion, 15);
   });
 
   test('practice source can be stored in the initial schema', () async {

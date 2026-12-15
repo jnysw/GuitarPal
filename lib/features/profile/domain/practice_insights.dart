@@ -73,7 +73,7 @@ class PracticeInsights {
         (total, session) => total + session.loopCount,
       ),
       activeDayCount: activeDates.length,
-      currentStreakDays: _currentStreak(today, activeDates),
+      currentStreakDays: currentPracticeStreak(today, activeDates),
       completedSourceCount: sourceValues
           .where((source) => source.isCompleted)
           .length,
@@ -117,7 +117,7 @@ PracticeTrendBucket _bucketForRange(
   );
 }
 
-int _currentStreak(CalendarDate today, Set<CalendarDate> activeDates) {
+int currentPracticeStreak(CalendarDate today, Set<CalendarDate> activeDates) {
   var cursor = activeDates.contains(today) ? today : today.addDays(-1);
   var streak = 0;
   while (activeDates.contains(cursor)) {

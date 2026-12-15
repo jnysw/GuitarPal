@@ -15,6 +15,7 @@ import 'package:guitar_pal/features/library/data/drift_practice_source_repositor
 import 'package:guitar_pal/features/library/practice_source_providers.dart';
 import 'package:guitar_pal/features/plans/data/drift_practice_plan_repository.dart';
 import 'package:guitar_pal/features/plans/plan_overview_screen.dart';
+import 'package:guitar_pal/features/profile/practice_insights_providers.dart';
 import 'package:guitar_pal/features/plans/practice_plan_providers.dart';
 import 'package:guitar_pal/features/plans/practice_week_summary_providers.dart';
 
@@ -67,10 +68,13 @@ void main() {
     expect(find.text('每日循环'), findsOneWidget);
     expect(find.text('0/5 次'), findsOneWidget);
     expect(find.byKey(const Key('practice_week_summary')), findsOneWidget);
-    expect(find.text('本周进度'), findsOneWidget);
+    expect(find.text('本周足迹'), findsOneWidget);
+    expect(find.byKey(const Key('plans_reminders_button')), findsOneWidget);
+    expect(find.byKey(const ValueKey('plan_reminder_plan-1')), findsOneWidget);
+    expect(find.text('设置提醒'), findsOneWidget);
 
     final recordButton = find.byKey(const ValueKey('plan_record_plan-1'));
-    await tester.drag(find.byType(ListView), const Offset(0, -320));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -320));
     await tester.pumpAndSettle();
     await tester.tap(recordButton);
     await tester.pumpAndSettle();
@@ -78,6 +82,14 @@ void main() {
       find.byKey(const Key('plan_record_value_field')),
       '3',
     );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('保存后今日已练  3 / 5 次'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('plan_record_duration_field')),
+      '4',
+    );
+    await tester.ensureVisible(find.byKey(const Key('plan_record_confirm')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('plan_record_confirm')));
     await tester.pumpAndSettle();
 
@@ -87,8 +99,24 @@ void main() {
     expect(sessions.single.planId, 'plan-1');
     expect(sessions.single.loopCount, 3);
     expect(sessions.single.completed, isTrue);
-    expect(find.text('1 次'), findsOneWidget);
-    expect(find.text('3 次'), findsOneWidget);
+    expect(sessions.single.activeDurationMilliseconds, 240000);
+    expect(find.textContaining('已补记练习'), findsOneWidget);
+    expect(find.text('继续练习'), findsOneWidget);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.tap(recordButton);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('保存后今日已练  5 / 5 次'), findsOneWidget);
+    await tester.ensureVisible(find.byKey(const Key('plan_record_confirm')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('plan_record_confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('已完成 1'), findsOneWidget);
+    expect(find.text('再练一次'), findsOneWidget);
+    expect(find.text('5/5 次'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('plans_pending')));
+    await tester.pumpAndSettle();
+    expect(find.text('今天的计划都完成啦'), findsOneWidget);
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 1));
@@ -139,6 +167,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
+            allPracticeSessionsProvider.overrideWithValue(const AsyncData([])),
             practicePlansProvider.overrideWithValue(AsyncData([plan])),
             todayPlanProgressProvider.overrideWithValue(
               const AsyncData(<PracticePlanProgress>[]),
@@ -163,7 +192,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('打开原内容'), findsOneWidget);
-      await tester.drag(find.byType(ListView), const Offset(0, -320));
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -320));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('plan_start_reference-plan')));
       await tester.pumpAndSettle();

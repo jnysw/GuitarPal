@@ -4,7 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../app/practice_design/companion.dart';
+import '../../../app/practice_design/studio.dart';
 import '../../../core/platform/practice_audio_recorder.dart';
+import '../../../domain/practice_source/practice_source.dart';
+import 'practice_recording_list.dart';
 import '../../../domain/practice_plan/practice_plan.dart';
 import '../../../domain/practice_recording/practice_recording.dart';
 import '../../library/practice_source_providers.dart';
@@ -35,6 +39,7 @@ class _PlanOutcomeRecordingsScreenState
   Duration _duration = Duration.zero;
   bool _isPlaying = false;
   bool _polling = false;
+  bool _opening = false;
 
   @override
   void initState() {
@@ -77,6 +82,7 @@ class _PlanOutcomeRecordingsScreenState
     Duration? position,
     bool preserveSequence = false,
   }) async {
+    if (_opening) return;
     final requested =
         position ??
         (_activeRecordingId == recording.id ? _position : Duration.zero);
@@ -84,7 +90,7 @@ class _PlanOutcomeRecordingsScreenState
     if (!preserveSequence) _sequenceNextId = null;
     try {
       await _recorder.playRecording(recording.filePath, position: target);
-      if (!mounted) return;
+      if (!mounted || _opening) return;
       setState(() {
         _activeRecordingId = recording.id;
         _position = target;
@@ -119,22 +125,41 @@ class _PlanOutcomeRecordingsScreenState
   }
 
   Future<void> _poll() async {
-    if (_polling || _activeRecordingId == null || !mounted) return;
+    if (_polling ||
+        !_isPlaying ||
+        _activeRecordingId == null ||
+        !mounted ||
+        _opening) {
+      return;
+    }
+    final expected = _activeRecordingId;
     _polling = true;
     try {
       final snapshot = await _recorder.playbackSnapshot();
-      if (!mounted) return;
+      if (!mounted ||
+          _opening ||
+          !_isPlaying ||
+          _activeRecordingId != expected) {
+        return;
+      }
       final completed =
           snapshot.isLoaded &&
           !snapshot.isPlaying &&
           snapshot.duration > Duration.zero &&
           snapshot.position >=
               snapshot.duration - const Duration(milliseconds: 200);
-      setState(() {
-        _position = snapshot.position;
-        if (snapshot.duration > Duration.zero) _duration = snapshot.duration;
-        _isPlaying = snapshot.isPlaying;
-      });
+      final duration = snapshot.duration > Duration.zero
+          ? snapshot.duration
+          : _duration;
+      if (_position != snapshot.position ||
+          _duration != duration ||
+          _isPlaying != snapshot.isPlaying) {
+        setState(() {
+          _position = snapshot.position;
+          _duration = duration;
+          _isPlaying = snapshot.isPlaying;
+        });
+      }
       final next = completed ? _recordingById(_sequenceNextId) : null;
       if (next != null) {
         _sequenceNextId = null;
@@ -204,7 +229,7 @@ class _PlanOutcomeRecordingsScreenState
   }
 
   Future<void> _delete(PracticeRecording recording) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await showPracticeDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('删除计划成果？'),
@@ -244,10 +269,46 @@ class _PlanOutcomeRecordingsScreenState
     }
   }
 
+  Future<void> _edit(PracticeRecording recording) async {
+    await _pause();
+    if (!mounted) return;
+    final changed = await editRecordingInfo(context, recording);
+    if (!mounted || changed == null) return;
+    try {
+      await ref.read(practiceRecordingRepositoryProvider).save(changed);
+      if (mounted) _showMessage('录音信息已更新');
+    } on Object {
+      if (mounted) _showMessage('更新失败，请重试');
+    }
+  }
+
   Future<void> _analyze(PracticeRecording recording) async {
     await _pause();
     if (!mounted) return;
     await showPracticeAudioAnalysis(context, recording);
+  }
+
+  Future<void> _openRoute(String route) async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      await _pause();
+      _ticker?.cancel();
+      _ticker = null;
+      await _recorder.stopPlayback();
+      if (!mounted) return;
+      setState(() {
+        _activeRecordingId = null;
+        _position = Duration.zero;
+        _duration = Duration.zero;
+      });
+      final saved = await context.push<Object?>(route);
+      if (mounted && saved == true) _showMessage('已保存为计划成果');
+    } on Object {
+      if (mounted) _showMessage('暂时无法打开，请重试');
+    } finally {
+      _opening = false;
+    }
   }
 
   void _showMessage(String message) {
@@ -259,16 +320,21 @@ class _PlanOutcomeRecordingsScreenState
   @override
   Widget build(BuildContext context) {
     final plan = ref.watch(practicePlanByIdProvider(widget.planId));
-    return Scaffold(
-      appBar: AppBar(title: const Text('成果录音')),
-      body: SafeArea(
-        child: plan.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => const _CenteredMessage(message: '暂时无法读取这个计划。'),
-          data: (value) => value == null
-              ? const _CenteredMessage(message: '这个练习计划已不存在。')
-              : _buildPlan(context, value),
-        ),
+    return PracticePage(
+      scene: PracticeScene.plans,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const PracticeHeading('成果录音'),
+          const SizedBox(height: 18),
+          plan.when(
+            loading: () => const Center(child: CircularProgressIndicator()),
+            error: (_, _) => const _CenteredMessage(message: '暂时无法读取这个计划。'),
+            data: (value) => value == null
+                ? const _CenteredMessage(message: '这个练习计划已不存在。')
+                : _buildPlan(context, value),
+          ),
+        ],
       ),
     );
   }
@@ -277,31 +343,108 @@ class _PlanOutcomeRecordingsScreenState
     final recordings = ref.watch(practiceRecordingsForPlanProvider(plan.id));
     final source = ref.watch(practiceSourceByIdProvider(plan.sourceId));
     final sourceExists = source.asData?.value != null;
-    final sourceTitle = source.asData?.value?.title ?? '练习内容';
+    final sourceTitle = source.asData?.value?.title;
+    final draft = ref
+        .watch(
+          practiceRecordingDraftForPlanProvider((
+            sourceId: plan.sourceId,
+            planId: plan.id,
+          )),
+        )
+        .asData
+        ?.value;
+    final capture = Uri(
+      pathSegments: ['', 'plans', plan.id, 'record'],
+      queryParameters: draft == null ? null : {'draft': draft.id},
+    );
     return recordings.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (_, _) => const _CenteredMessage(message: '暂时无法读取成果录音。'),
       data: (items) {
         final outcomes =
             items
-                .where((item) => item.kind == PracticeRecordingKind.planOutcome)
+                .where(
+                  (item) =>
+                      item.kind == PracticeRecordingKind.planOutcome ||
+                      item.kind == PracticeRecordingKind.performanceTake,
+                )
                 .toList(growable: false)
               ..sort(
                 (left, right) => right.recordedAt.compareTo(left.recordedAt),
               );
-        _outcomes = outcomes;
+        _outcomes = outcomes
+            .where((r) => r.kind == PracticeRecordingKind.planOutcome)
+            .toList();
         final comparison = outcomes
             .where((item) => _comparisonIds.contains(item.id))
             .toList(growable: false);
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 40),
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _PlanOutcomeHeader(
-              plan: plan,
-              sourceTitle: sourceTitle,
-              outcomeCount: outcomes.length,
-              canRecord: sourceExists,
-              onRecord: () => _startPractice(context, plan),
+            StudioCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  StudioTitle(
+                    plan.name,
+                    subtitle: [
+                      if (sourceTitle != null &&
+                          !plan.name.contains(sourceTitle))
+                        sourceTitle,
+                      '已保存 ${outcomes.length} 次阶段成果',
+                    ].join(' · '),
+                  ),
+                  if (draft != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      '草稿 · ${draft.title} · ${_formatDuration(draft.duration)}',
+                      style: practiceText(14, color: Studio.lime),
+                      key: const Key('plan_outcomes_draft'),
+                    ),
+                  ],
+                  const SizedBox(height: 16),
+                  StudioAction(
+                    draft == null ? '录制新的计划成果' : '继续回听草稿',
+                    sourceExists ? () => _openRoute(capture.toString()) : null,
+                    key: draft == null
+                        ? const Key('plan_outcomes_record_new')
+                        : const Key('plan_outcomes_resume'),
+                    icon: draft == null
+                        ? Icons.mic_none_rounded
+                        : Icons.headphones_rounded,
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: PracticePill(
+                          '跟原曲练习',
+                          sourceExists
+                              ? () => _startPractice(context, plan)
+                              : null,
+                          key: const Key('plan_outcomes_practice'),
+                        ),
+                      ),
+                      if (source.asData?.value?.platform ==
+                          SourcePlatform.local) ...[
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: PracticePill(
+                            '演奏录音',
+                            () => _openRoute(
+                              Uri(
+                                path: '/performance/takes',
+                                queryParameters: {'sourceId': plan.sourceId},
+                              ).toString(),
+                            ),
+                            key: const Key('plan_outcomes_stage_history'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
             ),
             if (comparison.length == 2) ...[
               const SizedBox(height: 16),
@@ -316,41 +459,49 @@ class _PlanOutcomeRecordingsScreenState
                 onPlaySequence: () => _playSequence(comparison),
               ),
             ],
-            const SizedBox(height: 22),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    '成果时间线',
-                    style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w800),
+            const SizedBox(height: 14),
+            StudioCard(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 16),
+              child: Row(
+                children: [
+                  const Expanded(child: StudioTitle('成果时间线')),
+                  Text(
+                    '${outcomes.length} 条',
+                    style: practiceText(14, color: Studio.quiet),
                   ),
-                ),
-                Text('${outcomes.length} 条'),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 10),
-            if (outcomes.isEmpty)
+            if (outcomes.isEmpty && draft != null)
+              const StudioCard(
+                child: StudioTitle('草稿已保留', subtitle: '回听并保存后，录音就会出现在成果时间线上。'),
+              )
+            else if (outcomes.isEmpty)
               _EmptyOutcomeCard(
                 canRecord: sourceExists,
                 onRecord: () => _startPractice(context, plan),
               )
             else
               for (final recording in outcomes) ...[
-                _OutcomeTimelineCard(
-                  recording: recording,
-                  selected: _comparisonIds.contains(recording.id),
-                  isActive: _activeRecordingId == recording.id,
-                  isPlaying: _activeRecordingId == recording.id && _isPlaying,
-                  position: _activeRecordingId == recording.id
-                      ? _position
-                      : Duration.zero,
-                  onSelect: () => _toggleComparisonSelection(recording),
-                  onPlayPause: () => _toggle(recording),
-                  onSeek: _activeRecordingId == recording.id ? _seek : null,
-                  onAnalyze: () => _analyze(recording),
-                  onDelete: () => _delete(recording),
-                ),
+                if (recording.kind == PracticeRecordingKind.performanceTake)
+                  _stageOutcomeCard(recording)
+                else
+                  _OutcomeTimelineCard(
+                    recording: recording,
+                    selected: _comparisonIds.contains(recording.id),
+                    isActive: _activeRecordingId == recording.id,
+                    isPlaying: _activeRecordingId == recording.id && _isPlaying,
+                    position: _activeRecordingId == recording.id
+                        ? _position
+                        : Duration.zero,
+                    onSelect: () => _toggleComparisonSelection(recording),
+                    onPlayPause: () => _toggle(recording),
+                    onSeek: _activeRecordingId == recording.id ? _seek : null,
+                    onAnalyze: () => _analyze(recording),
+                    onEdit: () => _edit(recording),
+                    onDelete: () => _delete(recording),
+                  ),
                 const SizedBox(height: 10),
               ],
           ],
@@ -359,67 +510,62 @@ class _PlanOutcomeRecordingsScreenState
     );
   }
 
-  void _startPractice(BuildContext context, PracticePlan plan) {
+  Widget _stageOutcomeCard(PracticeRecording recording) => Card(
+    key: ValueKey('plan_performance_${recording.id}'),
+    margin: EdgeInsets.zero,
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(recording.title, style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 6),
+          Text(
+            '舞台演奏 · ${_formatDateTime(recording.recordedAt)} · ${recording.referenceSpeed.toStringAsFixed(2)}×',
+          ),
+          Text(_formatReferenceRange(recording)),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                key: ValueKey('review_plan_performance_${recording.id}'),
+                onPressed: () => _openRoute(
+                  Uri(
+                    path: '/performance/review',
+                    queryParameters: {'takeId': recording.id},
+                  ).toString(),
+                ),
+                icon: const Icon(Icons.headphones),
+                label: const Text('回听与伴奏'),
+              ),
+              TextButton(
+                key: ValueKey('manage_plan_performance_${recording.id}'),
+                onPressed: () => _openRoute(
+                  Uri(
+                    path: '/performance/plan',
+                    queryParameters: {'takeId': recording.id},
+                  ).toString(),
+                ),
+                child: const Text('管理计划关联'),
+              ),
+            ],
+          ),
+          const Text('复用原演奏录音，关联不会自动完成计划。'),
+        ],
+      ),
+    ),
+  );
+
+  Future<void> _startPractice(BuildContext context, PracticePlan plan) async {
     final sourceId = Uri.encodeComponent(plan.sourceId);
     final planId = Uri.encodeQueryComponent(plan.id);
     final segmentId = plan.segmentId;
     final query = segmentId == null
         ? 'planId=$planId'
         : 'planId=$planId&segmentId=${Uri.encodeQueryComponent(segmentId)}';
-    context.push('/practice/$sourceId?$query');
-  }
-}
-
-class _PlanOutcomeHeader extends StatelessWidget {
-  const _PlanOutcomeHeader({
-    required this.plan,
-    required this.sourceTitle,
-    required this.outcomeCount,
-    required this.canRecord,
-    required this.onRecord,
-  });
-
-  final PracticePlan plan;
-  final String sourceTitle;
-  final int outcomeCount;
-  final bool canRecord;
-  final VoidCallback onRecord;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card.filled(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                const Icon(Icons.emoji_events_outlined),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    plan.name,
-                    style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text('$sourceTitle · 已保存 $outcomeCount 次阶段成果'),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              key: const Key('plan_outcomes_record_new'),
-              onPressed: canRecord ? onRecord : null,
-              icon: const Icon(Icons.mic_rounded),
-              label: const Text('录制新的计划成果'),
-            ),
-          ],
-        ),
-      ),
-    );
+    await _openRoute('/practice/$sourceId?$query');
   }
 }
 
@@ -555,6 +701,7 @@ class _OutcomeTimelineCard extends StatelessWidget {
     required this.onPlayPause,
     required this.onSeek,
     required this.onAnalyze,
+    required this.onEdit,
     required this.onDelete,
   });
 
@@ -566,14 +713,15 @@ class _OutcomeTimelineCard extends StatelessWidget {
   final VoidCallback onSelect;
   final VoidCallback onPlayPause;
   final ValueChanged<Duration>? onSeek;
-  final VoidCallback onAnalyze;
+  final VoidCallback onAnalyze, onEdit;
   final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
+    return StudioCard(
       key: ValueKey('plan_outcome_${recording.id}'),
-      margin: EdgeInsets.zero,
+      color: selected ? const Color(0xef392d64) : Studio.panel,
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(14),
         child: Column(
@@ -605,6 +753,12 @@ class _OutcomeTimelineCard extends StatelessWidget {
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  key: ValueKey('edit_plan_outcome_${recording.id}'),
+                  tooltip: '编辑名称与复盘',
+                  onPressed: onEdit,
+                  icon: const Icon(Icons.edit_outlined),
                 ),
                 IconButton(
                   key: ValueKey('delete_plan_outcome_${recording.id}'),
@@ -674,19 +828,25 @@ class _EmptyOutcomeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      margin: EdgeInsets.zero,
+    return StudioCard(
+      padding: EdgeInsets.zero,
       child: Padding(
         padding: const EdgeInsets.all(18),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('还没有计划成果。从本计划进入练习，录音预览时选择“保存为本计划成果”。'),
+            const Center(child: Companion(size: 105)),
+            const SizedBox(height: 12),
+            const StudioTitle(
+              '还没有成果录音',
+              subtitle: '直接录下独奏，或跟原曲练习后保存为计划成果。积累两条录音就能对比。',
+            ),
             const SizedBox(height: 12),
             FilledButton.tonalIcon(
+              key: const Key('outcome_empty_practice'),
               onPressed: canRecord ? onRecord : null,
               icon: const Icon(Icons.mic_none_rounded),
-              label: const Text('去录制第一个成果'),
+              label: const Text('进入练习并录音'),
             ),
           ],
         ),
@@ -712,11 +872,10 @@ class _CenteredMessage extends StatelessWidget {
 }
 
 String _formatReferenceRange(PracticeRecording recording) {
-  final start = _formatDuration(recording.referenceStart);
   final end = recording.referenceEnd;
   return end == null
-      ? '参考原曲：从 $start 开始'
-      : '参考原曲：$start–${_formatDuration(end)}';
+      ? '参考原曲 · 从 ${songPoint(recording.referenceStart)} 开始'
+      : '参考原曲 · ${songRange(recording.referenceStart, end)}';
 }
 
 String _formatDuration(Duration duration) {

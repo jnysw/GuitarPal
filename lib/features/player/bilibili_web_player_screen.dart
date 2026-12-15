@@ -6,25 +6,40 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
+import '../../app/practice_design/practice_design.dart';
 import '../../domain/practice_segment/practice_segment.dart';
 import '../../domain/practice_source/practice_source.dart';
 import '../../features/segments/practice_segment_providers.dart';
-import '../../features/segments/presentation/practice_segment_card.dart';
 import '../../features/segments/presentation/practice_segment_editor_sheet.dart';
-import '../../features/segments/presentation/practice_segment_progress_slider.dart';
 import '../../features/segments/presentation/practice_segment_timecode.dart';
 import '../../media/adapters/bilibili_player_uri_builder.dart';
 import '../../media/playback/bilibili_web_playback_controller.dart';
 import '../../media/playback/loop_controller.dart';
 import '../library/practice_source_providers.dart';
-import '../plans/application/practice_playback_session_recorder.dart';
+import '../plans/application/practice_player_session_tracker.dart';
 import '../plans/practice_plan_providers.dart';
 import '../recordings/presentation/practice_recording_panel.dart';
+import '../recordings/practice_recording_providers.dart';
+import 'application/practice_resume.dart';
+import 'practice_resume_providers.dart';
 import 'presentation/fullscreen_controls_visibility.dart';
 import 'presentation/fullscreen_local_video_controls.dart';
+import 'presentation/fullscreen_practice_actions.dart';
 import 'presentation/web_custom_fullscreen_host.dart';
-import 'widgets/playback_volume_control.dart';
+import 'widgets/online_practice_frame.dart';
+import 'widgets/practice_segment_panel.dart';
+import 'widgets/practice_transport_bar.dart';
+import 'widgets/open_original_source_button.dart';
+import 'widgets/practice_volume_button.dart';
 import 'widgets/precise_playback_speed_control.dart';
+
+/// The initial navigation is injectable so device tests can exercise the
+/// native HTML video bridge with a local document and no third-party requests.
+final bilibiliPageLoaderProvider =
+    Provider<Future<void> Function(WebViewController, Uri)>(
+      (ref) =>
+          (controller, uri) => controller.loadRequest(uri),
+    );
 
 class BilibiliWebPlayerScreen extends ConsumerStatefulWidget {
   const BilibiliWebPlayerScreen({
@@ -32,6 +47,8 @@ class BilibiliWebPlayerScreen extends ConsumerStatefulWidget {
     this.initialSegment,
     this.planId,
     this.defaultPlaybackSpeed = 1.0,
+    this.resumeBookmark,
+    this.resumeSegment,
     super.key,
   });
 
@@ -39,6 +56,8 @@ class BilibiliWebPlayerScreen extends ConsumerStatefulWidget {
   final PracticeSegment? initialSegment;
   final String? planId;
   final double defaultPlaybackSpeed;
+  final PracticeResumeBookmark? resumeBookmark;
+  final PracticeSegment? resumeSegment;
 
   @override
   ConsumerState<BilibiliWebPlayerScreen> createState() =>
@@ -50,9 +69,12 @@ class _BilibiliWebPlayerScreenState
     with WidgetsBindingObserver {
   WebViewController? _webController;
   BilibiliWebPlaybackController? _playbackController;
-  late final PracticePlaybackSessionRecorder _sessionRecorder;
+  late final PracticePlayerSessionTracker _sessionRecorder;
+  late final PracticeResumeBinding _resume;
+  OnlineTool _tool = OnlineTool.loop;
   Uri? _playerUri;
   bool _didApplyInitialPlaybackState = false;
+  bool _resumeReady = false;
   bool _didPersistDuration = false;
   Widget? _webCustomFullscreenWidget;
   VoidCallback? _onWebCustomWidgetHidden;
@@ -65,13 +87,17 @@ class _BilibiliWebPlayerScreenState
   @override
   void initState() {
     super.initState();
-    _sessionRecorder = ref
-        .read(practiceSessionServiceProvider)
-        .trackPlayback(
-          sourceId: widget.source.id,
-          planId: widget.planId,
-          segmentId: widget.initialSegment?.id,
-        );
+    _sessionRecorder = PracticePlayerSessionTracker(
+      ref.read(practiceSessionServiceProvider),
+      sourceId: widget.source.id,
+      planId: widget.planId,
+      initialSegment: widget.initialSegment,
+    );
+    _resume = PracticeResumeBinding(
+      ref.read(practiceResumeProvider.notifier),
+      sourceId: widget.source.id,
+      initialSegment: widget.initialSegment,
+    );
     WidgetsBinding.instance.addObserver(this);
     _playerUri = const BilibiliPlayerUriBuilder().build(widget.source);
     final uri = _playerUri;
@@ -120,6 +146,7 @@ class _BilibiliWebPlayerScreenState
       _sessionRecorder.resume();
     } else {
       _sessionRecorder.suspend();
+      unawaited(_resume.checkpoint());
       unawaited(_checkpointSession());
       unawaited(_playbackController?.pause());
     }
@@ -129,6 +156,7 @@ class _BilibiliWebPlayerScreenState
     WebViewController controller,
     Uri uri,
   ) async {
+    final load = ref.read(bilibiliPageLoaderProvider);
     final platform = controller.platform;
     if (platform is AndroidWebViewController) {
       await platform.setCustomWidgetCallbacks(
@@ -137,7 +165,7 @@ class _BilibiliWebPlayerScreenState
       );
       await platform.setMediaPlaybackRequiresUserGesture(false);
     }
-    await controller.loadRequest(uri);
+    if (mounted) await load(controller, uri);
   }
 
   @override
@@ -148,6 +176,7 @@ class _BilibiliWebPlayerScreenState
     final notifyWebView = _takeWebCustomWidgetHiddenCallback();
     notifyWebView?.call();
     _trackPlayback();
+    unawaited(_resume.checkpoint());
     _playbackController?.removeListener(_applyInitialPlaybackStateWhenReady);
     _playbackController?.removeListener(_trackPlayback);
     _playbackController?.dispose();
@@ -158,13 +187,30 @@ class _BilibiliWebPlayerScreenState
     super.dispose();
   }
 
-  void _trackPlayback() {
+  void _trackPlayback({bool resumeBaseline = false}) {
     final controller = _playbackController;
     if (controller == null) return;
     _sessionRecorder.observe(
-      isPlaying: controller.isPlaying,
-      completedLoops: controller.loopController.totalCompletedLoops,
+      isPlaying:
+          (widget.resumeBookmark == null || _resumeReady) &&
+          controller.isPlaying,
+      loop: controller.loopController,
     );
+    if (!_resumeReady || !controller.bridgeReady) return;
+    _resume.observe(
+      position: controller.position,
+      duration: controller.duration,
+      speed: controller.speed,
+      isPlaying: controller.isPlaying,
+      loop: controller.loopController,
+      planId: _sessionRecorder.activePlanId,
+      initial: resumeBaseline,
+    );
+  }
+
+  void _selectSegment(PracticeSegment segment) {
+    _sessionRecorder.selectSegment(segment);
+    _resume.selectSegment(segment);
   }
 
   Future<void> _finishSession() async {
@@ -277,7 +323,8 @@ class _BilibiliWebPlayerScreenState
     if (_didApplyInitialPlaybackState ||
         controller == null ||
         !controller.bridgeReady ||
-        (segment != null && controller.duration <= Duration.zero)) {
+        ((segment != null || widget.resumeBookmark != null) &&
+            controller.duration <= Duration.zero)) {
       return;
     }
 
@@ -302,6 +349,14 @@ class _BilibiliWebPlayerScreenState
     PracticeSegment? segment,
   ) async {
     try {
+      if (widget.resumeBookmark case final bookmark?) {
+        if (widget.resumeSegment case final selected?) _selectSegment(selected);
+        await controller.pause();
+        bookmark.applyLoop(controller.loopController, controller.duration);
+        await controller.seek(bookmark.positionFor(controller.duration));
+        await controller.setSpeed(bookmark.speed);
+        return;
+      }
       if (segment != null) {
         await controller.activateLoopRange(
           LoopRange(start: segment.start, end: segment.end),
@@ -312,6 +367,11 @@ class _BilibiliWebPlayerScreenState
       );
     } on Object {
       if (mounted) _showMessage('无法应用初始练习设置');
+    } finally {
+      if (mounted) {
+        _resumeReady = true;
+        _trackPlayback(resumeBaseline: true);
+      }
     }
   }
 
@@ -361,6 +421,7 @@ class _BilibiliWebPlayerScreenState
     }
 
     try {
+      _selectSegment(created);
       await controller.activateLoopRange(
         LoopRange(start: created.start, end: created.end),
       );
@@ -371,14 +432,27 @@ class _BilibiliWebPlayerScreenState
     }
   }
 
-  Future<void> _activateSegment(PracticeSegment segment) async {
+  Future<void> _activateSegment(
+    PracticeSegment segment, {
+    bool play = false,
+  }) async {
     final controller = _playbackController;
     if (controller == null) return;
+    if (!controller.bridgeReady || controller.duration <= Duration.zero) {
+      _showMessage('请先在 B 站播放器中点按播放');
+      return;
+    }
+    if (segment.end > controller.duration) {
+      _showMessage('这个片段超出了当前视频时长');
+      return;
+    }
     try {
+      _selectSegment(segment);
       await controller.activateLoopRange(
         LoopRange(start: segment.start, end: segment.end),
       );
       await controller.setSpeed(segment.preferredSpeed);
+      if (play && mounted && !controller.isPlaying) await controller.play();
       if (mounted) {
         _showMessage(
           '已切换到「${segment.title}」 · '
@@ -435,6 +509,7 @@ class _BilibiliWebPlayerScreenState
     }
 
     try {
+      _selectSegment(updated);
       await controller.activateLoopRange(
         LoopRange(start: updated.start, end: updated.end),
       );
@@ -492,19 +567,30 @@ class _BilibiliWebPlayerScreenState
     if (_playerUri == null ||
         webController == null ||
         playbackController == null) {
-      return Scaffold(
-        appBar: AppBar(title: Text(widget.source.title)),
-        body: const Center(
-          child: Padding(
-            padding: EdgeInsets.all(24),
-            child: Text('这个 B站链接没有可用的 BV/AV 号，暂时只能作为引用内容保存。'),
-          ),
+      return PracticePage(
+        scene: PracticeScene.playing,
+        child: Column(
+          children: [
+            PracticeHeading(widget.source.title),
+            const SizedBox(height: 24),
+            const Text('这个 B 站链接缺少可播放的视频编号，可打开原内容查看。'),
+            const SizedBox(height: 16),
+            OpenOriginalSourceButton(source: widget.source),
+          ],
         ),
       );
     }
 
     final segments = ref.watch(practiceSegmentsProvider(widget.source.id));
+    final hasDraft =
+        ref
+            .watch(practiceRecordingDraftForSourceProvider(widget.source.id))
+            .asData
+            ?.value !=
+        null;
 
+    final segmentItems = segments.asData?.value ?? const <PracticeSegment>[];
+    final p = playbackController;
     final scaffold = PopScope(
       canPop: !_isAppFullscreen || _webCustomFullscreenWidget != null,
       onPopInvokedWithResult: (didPop, _) {
@@ -512,213 +598,262 @@ class _BilibiliWebPlayerScreenState
           unawaited(_toggleAppFullscreen());
         }
       },
-      child: Scaffold(
-        backgroundColor: _isAppFullscreen ? Colors.black : null,
-        appBar: _isAppFullscreen
-            ? null
-            : AppBar(
-                title: Text(widget.source.title),
-                actions: [
-                  IconButton(
-                    key: const Key('bilibili_app_fullscreen'),
-                    tooltip: '全屏练习',
-                    onPressed: _recordingWorkflowActive
-                        ? null
-                        : _toggleAppFullscreen,
-                    icon: const Icon(Icons.fullscreen_rounded),
-                  ),
-                  IconButton(
-                    tooltip: '刷新播放器',
-                    onPressed: webController.reload,
-                    icon: const Icon(Icons.refresh_rounded),
-                  ),
-                ],
-              ),
-        body: SafeArea(
-          top: !_isAppFullscreen,
-          bottom: !_isAppFullscreen,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final desiredNormalHeight = (constraints.maxWidth * 9 / 16).clamp(
-                180.0,
-                420.0,
-              );
-              final normalHeight = desiredNormalHeight
-                  .clamp(0.0, constraints.maxHeight)
-                  .toDouble();
-              final playerHeight = _isAppFullscreen
-                  ? constraints.maxHeight
-                  : normalHeight;
-              final segmentItems = segments.asData?.value ?? const [];
-
-              return Stack(
+      child: OnlinePracticeFrame(
+        title: widget.source.title,
+        actions: [
+          if (hasDraft)
+            RoundAction(
+              Icons.mic_rounded,
+              '录音草稿',
+              () => setState(() => _tool = OnlineTool.recording),
+              plain: true,
+            ),
+          RoundAction(
+            Icons.refresh_rounded,
+            '刷新播放器',
+            _recordingWorkflowActive ? null : webController.reload,
+            plain: true,
+          ),
+          RoundAction(
+            Icons.fullscreen_rounded,
+            '全屏练习',
+            _recordingWorkflowActive ? null : _toggleAppFullscreen,
+            key: const Key('bilibili_app_fullscreen'),
+          ),
+        ],
+        fullscreen: _isAppFullscreen,
+        video: AnimatedBuilder(
+          animation: playbackController,
+          child: ColoredBox(
+            color: Colors.black,
+            child: WebViewWidget(
+              key: const ValueKey('bilibili_web_player_surface'),
+              controller: webController,
+            ),
+          ),
+          builder: (context, webSurface) {
+            return FullscreenControlsVisibility(
+              enabled: _isAppFullscreen,
+              isPlaying: playbackController.isPlaying,
+              controls: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: playerHeight,
-                    child: AnimatedBuilder(
-                      animation: playbackController,
-                      child: ColoredBox(
-                        color: Colors.black,
-                        child: WebViewWidget(
-                          key: const ValueKey('bilibili_web_player_surface'),
-                          controller: webController,
-                        ),
-                      ),
-                      builder: (context, webSurface) {
-                        return FullscreenControlsVisibility(
-                          enabled: _isAppFullscreen,
-                          isPlaying: playbackController.isPlaying,
-                          controls: Stack(
-                            fit: StackFit.expand,
-                            children: [
-                              if (_isAppFullscreen)
-                                Positioned(
-                                  left: 0,
-                                  right: 0,
-                                  bottom: 12,
-                                  child: SafeArea(
-                                    minimum: const EdgeInsets.symmetric(
-                                      horizontal: 24,
-                                    ),
-                                    child: FullscreenLocalVideoControls(
-                                      position: playbackController.position,
-                                      duration: playbackController.duration,
-                                      segments: segmentItems,
-                                      isPlaying: playbackController.isPlaying,
-                                      enabled:
-                                          playbackController.bridgeReady &&
-                                          playbackController.duration >
-                                              Duration.zero,
-                                      onPreviewPosition:
-                                          playbackController.previewPosition,
-                                      onSeek: (position) => _runWebPlayerAction(
-                                        context,
-                                        () => playbackController.seek(position),
-                                      ),
-                                      onPlayPause: () => _runWebPlayerAction(
-                                        context,
-                                        playbackController.isPlaying
-                                            ? playbackController.pause
-                                            : playbackController.play,
-                                      ),
-                                      onSeekBackward: () => _runWebPlayerAction(
-                                        context,
-                                        () => playbackController.seek(
-                                          playbackController.position -
-                                              const Duration(seconds: 5),
-                                        ),
-                                      ),
-                                      onSeekForward: () => _runWebPlayerAction(
-                                        context,
-                                        () => playbackController.seek(
-                                          playbackController.position +
-                                              const Duration(seconds: 5),
-                                        ),
-                                      ),
-                                      onSegmentTap: (segment) =>
-                                          unawaited(_activateSegment(segment)),
-                                      volume: playbackController.volume,
-                                      volumeEnabled:
-                                          playbackController.bridgeReady,
-                                      onPreviewVolume:
-                                          playbackController.previewVolume,
-                                      onVolumeChangeEnd: (value) =>
-                                          _runWebPlayerAction(
-                                            context,
-                                            () => playbackController.setVolume(
-                                              value,
-                                            ),
-                                          ),
-                                    ),
-                                  ),
-                                ),
-                              if (_isAppFullscreen)
-                                PositionedDirectional(
-                                  top: 0,
-                                  end: 0,
-                                  child: SafeArea(
-                                    minimum: const EdgeInsets.all(8),
-                                    child: IconButton.filledTonal(
-                                      key: const Key(
-                                        'bilibili_exit_app_fullscreen',
-                                      ),
-                                      tooltip: '退出全屏',
-                                      onPressed: _toggleAppFullscreen,
-                                      icon: const Icon(
-                                        Icons.fullscreen_exit_rounded,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
-                          child: webSurface!,
-                        );
-                      },
-                    ),
-                  ),
-                  if (!_isAppFullscreen)
+                  if (_isAppFullscreen)
                     Positioned(
-                      top: normalHeight,
                       left: 0,
                       right: 0,
-                      bottom: 0,
-                      child: AnimatedBuilder(
-                        animation: playbackController,
-                        builder: (context, _) => _PlayerControls(
-                          controller: playbackController,
-                          segments: segments,
-                          recordingPanel: PracticeRecordingPanel(
-                            key: ValueKey(
-                              'bilibili_recording_${widget.source.id}',
+                      bottom: 12,
+                      child: SafeArea(
+                        minimum: const EdgeInsets.symmetric(horizontal: 24),
+                        child: FullscreenLocalVideoControls(
+                          position: playbackController.position,
+                          duration: playbackController.duration,
+                          segments: segmentItems,
+                          isPlaying: playbackController.isPlaying,
+                          enabled:
+                              playbackController.bridgeReady &&
+                              playbackController.duration > Duration.zero,
+                          onPreviewPosition: playbackController.previewPosition,
+                          onSeek: (position) => _runWebPlayerAction(
+                            context,
+                            () => playbackController.seek(position),
+                          ),
+                          onPlayPause: () => _runWebPlayerAction(
+                            context,
+                            playbackController.isPlaying
+                                ? playbackController.pause
+                                : playbackController.play,
+                          ),
+                          onSeekBackward: () => _runWebPlayerAction(
+                            context,
+                            () => playbackController.seek(
+                              playbackController.position -
+                                  const Duration(seconds: 5),
                             ),
-                            sourceId: widget.source.id,
-                            planId: widget.planId,
+                          ),
+                          onSeekForward: () => _runWebPlayerAction(
+                            context,
+                            () => playbackController.seek(
+                              playbackController.position +
+                                  const Duration(seconds: 5),
+                            ),
+                          ),
+                          practiceActions: FullscreenPracticeActions(
+                            loop: playbackController.loopController,
                             enabled:
                                 playbackController.bridgeReady &&
                                 playbackController.duration > Duration.zero,
-                            captureReference: () => _captureRecordingReference(
-                              playbackController,
-                              segments.asData?.value ?? const [],
-                            ),
-                            referencePosition: () =>
-                                playbackController.position,
-                            referenceIsPlaying: () =>
-                                playbackController.isPlaying,
-                            seekReference: playbackController.seek,
-                            playReference: playbackController.play,
-                            pauseReference: playbackController.pause,
-                            onWorkflowActiveChanged: (value) {
-                              if (mounted &&
-                                  _recordingWorkflowActive != value) {
-                                setState(
-                                  () => _recordingWorkflowActive = value,
-                                );
-                              }
-                            },
+                            onSetA: playbackController.setLoopStart,
+                            onSetB: playbackController.setLoopEnd,
+                            onChangeLoop: playbackController.setLoopEnabled,
+                            speed: playbackController.speed,
+                            onOpenSpeed: playbackController.bridgeReady
+                                ? () => showPracticeSpeedSheet(
+                                    context: context,
+                                    player: playbackController,
+                                    buildControl: (sheetContext) =>
+                                        PrecisePlaybackSpeedControl(
+                                          value: playbackController.speed,
+                                          enabled:
+                                              playbackController.bridgeReady,
+                                          onChanged: (_) {},
+                                          onChangeEnd: (value) =>
+                                              _runWebPlayerAction(
+                                                sheetContext,
+                                                () => playbackController
+                                                    .setSpeed(value),
+                                              ),
+                                        ),
+                                  )
+                                : null,
                           ),
-                          onSaveSegment: _saveCurrentLoop,
-                          onActivateSegment: (segment) =>
+                          onSegmentTap: (segment) =>
                               unawaited(_activateSegment(segment)),
-                          onEditSegment: (segment) =>
-                              unawaited(_editSegment(segment)),
-                          onDeleteSegment: (segment) =>
-                              unawaited(_deleteSegment(segment)),
+                          volume: playbackController.volume,
+                          volumeEnabled: playbackController.bridgeReady,
+                          onPreviewVolume: playbackController.previewVolume,
+                          onVolumeChangeEnd: (value) => _runWebPlayerAction(
+                            context,
+                            () => playbackController.setVolume(value),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (_isAppFullscreen)
+                    PositionedDirectional(
+                      top: 0,
+                      end: 0,
+                      child: SafeArea(
+                        minimum: const EdgeInsets.all(8),
+                        child: IconButton.filledTonal(
+                          key: const Key('bilibili_exit_app_fullscreen'),
+                          tooltip: '退出全屏',
+                          onPressed: _toggleAppFullscreen,
+                          icon: const Icon(Icons.fullscreen_exit_rounded),
                         ),
                       ),
                     ),
                 ],
-              );
-            },
-          ),
+              ),
+              child: webSurface!,
+            );
+          },
+        ),
+        transport: ListenableBuilder(
+          listenable: p,
+          builder: (context, _) {
+            final ready = p.bridgeReady && p.duration > Duration.zero;
+            return PracticeTransportBar(
+              id: 'bilibili',
+              compact: true,
+              ready: ready,
+              loopController: p.loopController,
+              position: p.position,
+              duration: p.duration,
+              segments: segmentItems,
+              onActivateSegment: _activateSegment,
+              onPlayPause: ready
+                  ? () => _runWebPlayerAction(
+                      context,
+                      p.isPlaying ? p.pause : p.play,
+                    )
+                  : null,
+              isPlaying: p.isPlaying,
+              speed: p.speed,
+              previewPosition: p.previewPosition,
+              seek: (time) => _runWebPlayerAction(context, () => p.seek(time)),
+              extraAction: PracticeVolumeButton(
+                player: p,
+                enabled: () => p.bridgeReady && p.duration > Duration.zero,
+                volume: () => p.volume,
+                onChanged: p.previewVolume,
+                onChangeEnd: (v) =>
+                    _runWebPlayerAction(context, () => p.setVolume(v)),
+              ),
+              onSpeed: () => showPracticeSpeedSheet(
+                context: context,
+                player: p,
+                buildControl: (_) => PrecisePlaybackSpeedControl(
+                  value: p.speed,
+                  enabled: p.bridgeReady,
+                  onChanged: (_) {},
+                  onChangeEnd: (v) =>
+                      _runWebPlayerAction(context, () => p.setSpeed(v)),
+                ),
+              ),
+            );
+          },
+        ),
+        tools: ListenableBuilder(
+          listenable: p,
+          builder: (context, _) {
+            final ready = p.bridgeReady && p.duration > Duration.zero;
+            final wide =
+                MediaQuery.orientationOf(context) == Orientation.landscape;
+            return OnlinePracticeTools(
+              active: _tool,
+              onSelect: (tab) => setState(() => _tool = tab),
+              recordingActive: _recordingWorkflowActive,
+              notice: ready && p.playerError == null
+                  ? null
+                  : PracticeSurface(
+                      padding: const EdgeInsets.all(12),
+                      child: Text(p.playerError ?? '先在上方点按播放，连接后即可调速和设置循环。'),
+                    ),
+              original: OpenOriginalSourceButton(
+                source: widget.source,
+                label: '打开 B 站原内容',
+              ),
+              loop: PracticeLoopPanel(
+                id: 'bilibili',
+                loop: p.loopController,
+                ready: ready,
+                landscape: wide,
+                onSetA: p.setLoopStart,
+                onSetB: p.setLoopEnd,
+                onToggle: p.setLoopEnabled,
+                onClear: p.clearLoop,
+                onSave: _saveCurrentLoop,
+                saveKey: const Key('save_loop_segment'),
+              ),
+              recording: PracticeRecordingPanel(
+                studio: true,
+                sourceId: widget.source.id,
+                planId: _sessionRecorder.activePlanId,
+                enabled: ready,
+                captureReference: () =>
+                    _captureRecordingReference(p, segmentItems),
+                referencePosition: () => p.position,
+                referenceIsPlaying: () => p.isPlaying,
+                seekReference: p.seek,
+                playReference: p.play,
+                pauseReference: p.pause,
+                onWorkflowActiveChanged: (value) {
+                  if (mounted && _recordingWorkflowActive != value) {
+                    setState(() => _recordingWorkflowActive = value);
+                  }
+                },
+              ),
+              segments: PracticeSegmentPanel(
+                id: 'bilibili',
+                loop: p.loopController,
+                duration: p.duration,
+                playing: p.isPlaying,
+                canActivate: ready,
+                onPause: () => _runWebPlayerAction(context, p.pause),
+                segments: segments,
+                onSave: _saveCurrentLoop,
+                onActivate: _activateSegment,
+                onPlay: (segment) => _activateSegment(segment, play: true),
+                onEdit: _editSegment,
+                onDelete: _deleteSegment,
+                landscape: wide,
+              ),
+            );
+          },
         ),
       ),
     );
-
     return WebCustomFullscreenHost(
       fullscreenChild: _webCustomFullscreenWidget,
       onExitFullscreen: _requestExitWebCustomFullscreen,
@@ -743,252 +878,6 @@ class _BilibiliWebPlayerScreenState
       speed: controller.speed,
       segmentId: segment?.id,
       segmentTitle: segment?.title,
-    );
-  }
-}
-
-class _PlayerControls extends StatelessWidget {
-  const _PlayerControls({
-    required this.controller,
-    required this.segments,
-    required this.recordingPanel,
-    required this.onSaveSegment,
-    required this.onActivateSegment,
-    required this.onEditSegment,
-    required this.onDeleteSegment,
-  });
-
-  final BilibiliWebPlaybackController controller;
-  final AsyncValue<List<PracticeSegment>> segments;
-  final Widget recordingPanel;
-  final VoidCallback onSaveSegment;
-  final ValueChanged<PracticeSegment> onActivateSegment;
-  final ValueChanged<PracticeSegment> onEditSegment;
-  final ValueChanged<PracticeSegment> onDeleteSegment;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final durationMs = controller.duration.inMilliseconds;
-    final canControl = controller.bridgeReady && durationMs > 0;
-    final loop = controller.loopController;
-
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: controller.bridgeReady
-                      ? colors.primaryContainer
-                      : colors.surfaceContainerHighest,
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      controller.bridgeReady
-                          ? Icons.link_rounded
-                          : Icons.hourglass_top_rounded,
-                      color: controller.bridgeReady
-                          ? colors.onPrimaryContainer
-                          : colors.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        controller.bridgeReady
-                            ? '已连接 B站播放器，可使用进度与循环控制'
-                            : '播放器可直接操作；正在探测自动控制能力…',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (controller.playerError case final error?) ...[
-                const SizedBox(height: 10),
-                Text(error, style: TextStyle(color: colors.error)),
-              ],
-              const SizedBox(height: 16),
-              PracticeSegmentProgressSlider(
-                duration: controller.duration,
-                position: controller.position,
-                segments: segments.asData?.value ?? const [],
-                enabled: canControl,
-                sliderKey: const Key('bilibili_position_slider'),
-                onChanged: (value) => controller.previewPosition(
-                  Duration(milliseconds: value.round()),
-                ),
-                onChangeEnd: (value) => _runWebPlayerAction(
-                  context,
-                  () => controller.seek(Duration(milliseconds: value.round())),
-                ),
-                onSegmentTap: onActivateSegment,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(_formatDuration(controller.position)),
-                    Text(_formatDuration(controller.duration)),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  IconButton.filled(
-                    key: const Key('bilibili_play_pause'),
-                    tooltip: controller.isPlaying ? '暂停' : '播放',
-                    onPressed: canControl
-                        ? () => _runWebPlayerAction(
-                            context,
-                            controller.isPlaying
-                                ? controller.pause
-                                : controller.play,
-                          )
-                        : null,
-                    icon: Icon(
-                      controller.isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              PrecisePlaybackSpeedControl(
-                value: controller.speed,
-                enabled: canControl,
-                onChanged: (_) {},
-                onChangeEnd: (value) => _runWebPlayerAction(
-                  context,
-                  () => controller.setSpeed(value),
-                ),
-              ),
-              const SizedBox(height: 14),
-              PlaybackVolumeControl(
-                value: controller.volume,
-                enabled: controller.bridgeReady,
-                onChanged: controller.previewVolume,
-                onChangeEnd: (value) => _runWebPlayerAction(
-                  context,
-                  () => controller.setVolume(value),
-                ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                'A-B Loop',
-                style: Theme.of(context).textTheme.titleMedium
-                    ?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton(
-                      key: const Key('set_loop_a'),
-                      onPressed: canControl ? controller.setLoopStart : null,
-                      child: Text('A  ${_formatOptional(loop.start)}'),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton(
-                      key: const Key('set_loop_b'),
-                      onPressed: canControl
-                          ? () {
-                              if (!controller.setLoopEnd()) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(content: Text('B 点必须晚于 A 点')),
-                                );
-                              }
-                            }
-                          : null,
-                      child: Text('B  ${_formatOptional(loop.end)}'),
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: '清除循环区间',
-                    onPressed: loop.range == null ? null : controller.clearLoop,
-                    icon: const Icon(Icons.delete_outline_rounded),
-                  ),
-                ],
-              ),
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('循环播放区间'),
-                subtitle: Text('已完成 ${loop.completedLoops} 次'),
-                value: loop.enabled,
-                onChanged: canControl && loop.range != null
-                    ? controller.setLoopEnabled
-                    : null,
-              ),
-              const Divider(height: 32),
-              recordingPanel,
-              const Divider(height: 32),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '练习片段',
-                      style: Theme.of(context).textTheme.titleMedium
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                  ),
-                  FilledButton.tonalIcon(
-                    key: const Key('save_loop_segment'),
-                    onPressed: loop.range == null ? null : onSaveSegment,
-                    icon: const Icon(Icons.bookmark_add_outlined),
-                    label: const Text('保存当前区间'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              segments.when(
-                loading: () => const LinearProgressIndicator(),
-                error: (_, _) =>
-                    Text('暂时无法读取已保存片段', style: TextStyle(color: colors.error)),
-                data: (items) {
-                  if (items.isEmpty) {
-                    return Text(
-                      '设置 A、B 点后保存，之后可以一键回到这个练习区间。',
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(color: colors.onSurfaceVariant),
-                    );
-                  }
-                  return Column(
-                    children: items
-                        .map(
-                          (segment) => PracticeSegmentCard(
-                            cardKey: ValueKey('practice_segment_${segment.id}'),
-                            segment: segment,
-                            onOpen: () => onActivateSegment(segment),
-                            onEdit: () => onEditSegment(segment),
-                            onDelete: () => onDeleteSegment(segment),
-                          ),
-                        )
-                        .toList(growable: false),
-                  );
-                },
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '进度控制依赖 B站网页播放器当前暴露的标准 video 元素；若页面结构变化，仍可使用上方播放器自带控件。',
-                style: Theme.of(context).textTheme.bodySmall
-                    ?.copyWith(color: colors.onSurfaceVariant, height: 1.4),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }
@@ -1024,17 +913,6 @@ bool _isAllowedBilibiliNavigation(String value) {
   final host = uri.host.toLowerCase();
   return uri.scheme == 'https' &&
       (host == 'bilibili.com' || host.endsWith('.bilibili.com'));
-}
-
-String _formatDuration(Duration duration) {
-  final totalSeconds = duration.inSeconds;
-  final minutes = totalSeconds ~/ 60;
-  final seconds = totalSeconds % 60;
-  return '$minutes:${seconds.toString().padLeft(2, '0')}';
-}
-
-String _formatOptional(Duration? duration) {
-  return duration == null ? '--:--' : formatPracticeTimecode(duration);
 }
 
 String _formatSpeed(double value) {

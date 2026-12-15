@@ -1,805 +1,334 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/navigation/practice_dock.dart';
+import '../../app/practice_design/companion.dart';
+import '../../app/practice_design/studio.dart';
 import '../../domain/practice_plan/calendar_date.dart';
 import '../../domain/practice_plan/practice_plan.dart';
 import '../../domain/practice_plan/practice_plan_progress.dart';
 import '../../domain/practice_plan/practice_week_summary.dart';
-import '../../domain/practice_source/practice_source.dart';
+import '../../media/adapters/online_video_links.dart';
 import '../library/practice_source_providers.dart';
+import '../profile/domain/practice_insights.dart';
+import '../profile/practice_insights_providers.dart';
 import '../segments/practice_segment_providers.dart';
+import 'plan_manual_entry_screen.dart';
+import 'practice_footprints_screen.dart';
 import 'practice_plan_providers.dart';
 import 'practice_week_summary_providers.dart';
+import 'widgets/plan_components.dart';
 
-class PlanOverviewScreen extends ConsumerWidget {
+class PlanOverviewScreen extends ConsumerStatefulWidget {
   const PlanOverviewScreen({super.key});
-
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final plans = ref.watch(practicePlansProvider);
-    final todayProgress = ref.watch(todayPlanProgressProvider);
-    final weekSummary = ref.watch(thisWeekPracticeSummaryProvider);
-    final today = ref.watch(currentCalendarDateProvider);
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('练习计划'),
-        actions: [
-          IconButton(
-            key: const Key('plans_create_button'),
-            tooltip: '新建计划',
-            onPressed: () => context.push('/plans/new'),
-            icon: const Icon(Icons.add_rounded),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        key: const Key('plans_create_fab'),
-        onPressed: () => context.push('/plans/new'),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('新建计划'),
-      ),
-      body: SafeArea(
-        child: plans.when(
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (_, _) => _LoadError(
-            onRetry: () {
-              ref.invalidate(practicePlansProvider);
-              ref.invalidate(todayPlanProgressProvider);
-              ref.invalidate(thisWeekPracticeSummaryProvider);
-            },
-          ),
-          data: (items) {
-            if (items.isEmpty) return const _EmptyPlans();
-            final orderedItems = List<PracticePlan>.of(items)
-              ..sort((left, right) {
-                final rank = _planSortRank(
-                  left,
-                  today,
-                ).compareTo(_planSortRank(right, today));
-                if (rank != 0) return rank;
-                return right.updatedAt.compareTo(left.updatedAt);
-              });
-            final progressById = <String, PracticePlanProgress>{
-              if (todayProgress case AsyncData(:final value))
-                for (final progress in value) progress.plan.id: progress,
-            };
-            return RefreshIndicator(
-              onRefresh: () async {
-                ref.invalidate(practicePlansProvider);
-                ref.invalidate(todayPlanProgressProvider);
-                ref.invalidate(thisWeekPracticeSummaryProvider);
-                await ref.read(practicePlansProvider.future);
-              },
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 104),
-                children: [
-                  _TodaySummary(progress: todayProgress),
-                  const SizedBox(height: 12),
-                  _WeekSummary(summary: weekSummary, today: today),
-                  const SizedBox(height: 22),
-                  Text(
-                    '我的计划',
-                    style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 10),
-                  for (final plan in orderedItems) ...[
-                    _PlanCard(
-                      plan: plan,
-                      today: today,
-                      progress: progressById[plan.id],
-                      onStart: () => _startPractice(context, plan),
-                      onOpenOriginal: (source) =>
-                          _openOriginal(context, ref, source),
-                      onRecord: plan.isScheduledOn(today)
-                          ? () => _recordPractice(
-                              context,
-                              ref,
-                              progressById[plan.id] ??
-                                  PracticePlanProgress(
-                                    plan: plan,
-                                    sessions: const [],
-                                  ),
-                            )
-                          : null,
-                      onEdit: () => context.push(
-                        '/plans/${Uri.encodeComponent(plan.id)}/edit',
-                      ),
-                      onOutcomes: () => context.push(
-                        '/plans/${Uri.encodeComponent(plan.id)}/recordings',
-                      ),
-                      onDelete: () => _deletePlan(context, ref, plan),
-                    ),
-                    const SizedBox(height: 10),
-                  ],
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
-
-  void _startPractice(BuildContext context, PracticePlan plan) {
-    final sourceId = Uri.encodeComponent(plan.sourceId);
-    final segment = plan.segmentId;
-    final location = segment == null
-        ? '/practice/$sourceId?planId=${Uri.encodeQueryComponent(plan.id)}'
-        : '/practice/$sourceId?segmentId=${Uri.encodeQueryComponent(segment)}'
-              '&planId=${Uri.encodeQueryComponent(plan.id)}';
-    context.push(location);
-  }
-
-  Future<void> _openOriginal(
-    BuildContext context,
-    WidgetRef ref,
-    PracticeSource source,
-  ) async {
-    try {
-      final opened = await ref.read(sourceLauncherProvider).open(source);
-      if (context.mounted && !opened) {
-        _showMessage(context, '暂时无法打开原内容');
-      }
-    } on Object {
-      if (context.mounted) _showMessage(context, '打开失败，请检查系统中的可用应用');
-    }
-  }
-
-  Future<void> _recordPractice(
-    BuildContext context,
-    WidgetRef ref,
-    PracticePlanProgress progress,
-  ) async {
-    final input = await showDialog<_PracticeRecordInput>(
-      context: context,
-      builder: (context) => _RecordPracticeDialog(progress: progress),
-    );
-    if (input == null || !context.mounted) return;
-
-    try {
-      await ref
-          .read(practiceSessionServiceProvider)
-          .record(
-            plan: progress.plan,
-            activeDuration: input.activeDuration,
-            loopCount: input.loopCount,
-          );
-      if (context.mounted) {
-        _showMessage(context, '已记录本次练习，今日进度已更新');
-      }
-    } on FormatException catch (error) {
-      if (context.mounted) _showMessage(context, error.message);
-    } on Object {
-      if (context.mounted) _showMessage(context, '记录失败，请稍后重试');
-    }
-  }
-
-  Future<void> _deletePlan(
-    BuildContext context,
-    WidgetRef ref,
-    PracticePlan plan,
-  ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除练习计划？'),
-        content: Text('「${plan.name}」将从计划列表移除，已有练习记录仍会保留。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const Key('plan_confirm_delete'),
-            style: FilledButton.styleFrom(
-              backgroundColor: Theme.of(context).colorScheme.error,
-            ),
-            onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !context.mounted) return;
-    try {
-      await ref.read(practicePlanServiceProvider).delete(plan);
-      if (context.mounted) _showMessage(context, '已删除「${plan.name}」');
-    } on Object {
-      if (context.mounted) _showMessage(context, '删除失败，请稍后重试');
-    }
-  }
+  ConsumerState<PlanOverviewScreen> createState() => _OverviewState();
 }
 
-class _WeekSummary extends StatelessWidget {
-  const _WeekSummary({required this.summary, required this.today});
+class _OverviewState extends ConsumerState<PlanOverviewScreen> {
+  final _scroll = ScrollController();
+  int _tab = 0;
+  bool _ended = false;
+  String? _notice;
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
-  final AsyncValue<PracticeWeekSummary> summary;
-  final CalendarDate today;
+  Future<void> _refresh() async {
+    ref.invalidate(practicePlansProvider);
+    ref.invalidate(allPracticeSessionsProvider);
+    ref.invalidate(practiceSessionsForWeekProvider);
+    ref.invalidate(practiceSessionsForDateProvider);
+    ref.invalidate(scheduledPracticePlansProvider);
+    try {
+      await ref.read(practicePlansProvider.future);
+    } on Object {
+      /* error card offers retry */
+    }
+  }
+
+  Future<void> _record(
+    PracticePlanProgress progress,
+    CalendarDate today,
+  ) async {
+    final complete = await Navigator.of(context, rootNavigator: true)
+        .push<bool>(
+          MaterialPageRoute(
+            builder: (_) =>
+                PlanManualEntryScreen(progress: progress, date: today),
+          ),
+        );
+    if (!mounted || complete == null) return;
+    setState(() {
+      _tab = complete ? 1 : 0;
+      _notice = complete ? '已补记练习，今日目标已完成' : '已补记练习，今日进度已更新';
+    });
+    if (_scroll.hasClients) {
+      _scroll.animateTo(
+        0,
+        duration: const Duration(milliseconds: 260),
+        curve: Curves.easeOut,
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Card(
-      key: const Key('practice_week_summary'),
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: summary.when(
-          loading: () => const LinearProgressIndicator(),
-          error: (_, _) => const Text('本周进度暂时无法读取'),
-          data: (value) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.calendar_view_week_rounded, color: colors.primary),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '本周进度',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w800),
-                        ),
-                        Text(
-                          '${_shortDate(value.weekStart)}–${_shortDate(value.weekEnd)}',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: colors.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Text(
-                    value.scheduledPlanCount == 0
-                        ? '暂无计划'
-                        : '${value.completedPlanCount}/${value.scheduledPlanCount} 项',
-                    style: Theme.of(context).textTheme.labelLarge,
-                  ),
-                ],
+    final plans = ref.watch(practicePlansProvider);
+    final today = ref.watch(currentCalendarDateProvider);
+    final progress = ref.watch(todayPlanProgressProvider);
+    final week = ref.watch(thisWeekPracticeSummaryProvider);
+    final items = plans.asData?.value ?? const <PracticePlan>[];
+    final byId = {
+      for (final item
+          in progress.asData?.value ?? const <PracticePlanProgress>[])
+        item.plan.id: item,
+    };
+    bool done(PracticePlan plan) => byId[plan.id]?.isComplete == true;
+    final due = items.where((plan) => plan.isScheduledOn(today));
+    final completed = due.where(done).length;
+    final error = plans.hasError || week.hasError || progress.hasError;
+    final loading = plans.isLoading || progress.isLoading;
+    final visible =
+        items
+            .where(
+              (plan) => switch (_tab) {
+                0 => plan.isScheduledOn(today) && !done(plan),
+                1 => plan.isScheduledOn(today) && done(plan),
+                _ => (plan.endDate < today) == _ended,
+              },
+            )
+            .toList()
+          ..sort((a, b) {
+            int rank(PracticePlan p) => p.isScheduledOn(today)
+                ? 0
+                : p.startDate > today
+                ? 2
+                : 1;
+            final order = rank(a).compareTo(rank(b));
+            return order == 0 ? b.updatedAt.compareTo(a.updatedAt) : order;
+          });
+    final weekData = week.asData?.value;
+    final day = weekData?.days.where((e) => e.date == today).firstOrNull;
+    return StudioRoot(
+      path: '/plans',
+      controller: _scroll,
+      onRefresh: _refresh,
+      header: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PracticeHeading(
+            '练习计划',
+            leading: false,
+            titleAction: () => showMainDestinations(context, '/plans'),
+            trailing: [
+              RoundAction(
+                Icons.notifications_none_rounded,
+                '管理练习提醒',
+                () => context.push('/plans/reminders'),
+                key: const Key('plans_reminders_button'),
               ),
-              const SizedBox(height: 14),
-              _WeekdayStrip(summary: value, today: today),
-              const SizedBox(height: 14),
-              LinearProgressIndicator(
-                value: value.planCompletionFraction,
-                minHeight: 7,
-                borderRadius: BorderRadius.circular(99),
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: _WeekMetric(
-                      label: '练习时长',
-                      value: _formatSummaryDuration(value.activeDuration),
-                    ),
-                  ),
-                  Expanded(
-                    child: _WeekMetric(
-                      label: '练习记录',
-                      value: '${value.sessionCount} 次',
-                    ),
-                  ),
-                  Expanded(
-                    child: _WeekMetric(
-                      label: '完成循环',
-                      value: '${value.loopCount} 次',
-                    ),
-                  ),
-                ],
+              RoundAction(
+                Icons.add_rounded,
+                '新建计划',
+                () => context.push('/plans/new'),
+                key: const Key('plans_create_button'),
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _WeekdayStrip extends StatelessWidget {
-  const _WeekdayStrip({required this.summary, required this.today});
-
-  final PracticeWeekSummary summary;
-  final CalendarDate today;
-
-  @override
-  Widget build(BuildContext context) {
-    const labels = ['一', '二', '三', '四', '五', '六', '日'];
-    final colors = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        for (var index = 0; index < summary.days.length; index++)
-          Expanded(
-            child: Column(
-              children: [
-                Text(
-                  labels[index],
-                  style: Theme.of(context).textTheme.labelSmall
-                      ?.copyWith(color: colors.onSurfaceVariant),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  width: 28,
-                  height: 28,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: summary.days[index].isComplete
-                        ? colors.primary
-                        : summary.days[index].hasScheduledPlans
-                        ? colors.secondaryContainer
-                        : colors.surfaceContainerHighest,
-                    border: summary.days[index].date == today
-                        ? Border.all(color: colors.primary, width: 2)
-                        : null,
-                  ),
-                  child: summary.days[index].isComplete
-                      ? Icon(
-                          Icons.check_rounded,
-                          size: 17,
-                          color: colors.onPrimary,
-                        )
-                      : Text(
-                          '${summary.days[index].date.day}',
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                ),
-              ],
+          const SizedBox(height: 16),
+          if (items.isEmpty && !loading && !plans.hasError) ...[
+            const _EmptyPlans(),
+            if (weekData != null && weekData.sessionCount > 0)
+              _WeekSummary(summary: weekData, today: today),
+          ] else ...[
+            PlanNumbers(
+              (progress.hasValue ? '$completed / ${due.length}' : '—', '今日完成'),
+              (
+                day == null ? '—' : practiceMinutes(day.activeDuration),
+                '今日已练 · 分钟',
+              ),
             ),
-          ),
-      ],
-    );
-  }
-}
-
-class _WeekMetric extends StatelessWidget {
-  const _WeekMetric({required this.label, required this.value});
-
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Column(
-      children: [
-        Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.titleSmall
-              ?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: colors.onSurfaceVariant),
-        ),
-      ],
-    );
-  }
-}
-
-class _TodaySummary extends StatelessWidget {
-  const _TodaySummary({required this.progress});
-
-  final AsyncValue<List<PracticePlanProgress>> progress;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      color: colors.primaryContainer,
-      child: Padding(
-        padding: const EdgeInsets.all(20),
-        child: progress.when(
-          loading: () => const LinearProgressIndicator(),
-          error: (_, _) => const Text('今日进度暂时无法读取'),
-          data: (items) {
-            final completed = items.where((item) => item.isComplete).length;
-            final fraction = items.isEmpty ? 0.0 : completed / items.length;
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      completed == items.length && items.isNotEmpty
-                          ? Icons.celebration_rounded
-                          : Icons.today_rounded,
-                      color: colors.onPrimaryContainer,
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        items.isEmpty
-                            ? '今天没有安排'
-                            : '今日完成 $completed / ${items.length}',
-                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                          color: colors.onPrimaryContainer,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                LinearProgressIndicator(
-                  value: fraction,
-                  minHeight: 8,
-                  borderRadius: BorderRadius.circular(99),
-                  color: colors.primary,
-                  backgroundColor: colors.surface.withValues(alpha: 0.65),
-                ),
-                const SizedBox(height: 9),
-                Text(
-                  items.isEmpty
-                      ? '计划会按照起止日期和每周重复日自动出现在今日任务中。'
-                      : completed == items.length
-                      ? '今天的计划已经完成，做得很好。'
-                      : '每次练习可以分开记录，进度会自动累计。',
-                  style: Theme.of(context).textTheme.bodyMedium
-                      ?.copyWith(color: colors.onPrimaryContainer, height: 1.4),
-                ),
+            const SizedBox(height: 12),
+            if (weekData != null) _WeekSummary(summary: weekData, today: today),
+            const SizedBox(height: 16),
+            PracticeTabs(
+              labels: [
+                '待完成 ${due.length - completed}',
+                '已完成 $completed',
+                '全部计划',
               ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class _PlanCard extends ConsumerWidget {
-  const _PlanCard({
-    required this.plan,
-    required this.today,
-    required this.progress,
-    required this.onStart,
-    required this.onOpenOriginal,
-    required this.onRecord,
-    required this.onEdit,
-    required this.onOutcomes,
-    required this.onDelete,
-  });
-
-  final PracticePlan plan;
-  final CalendarDate today;
-  final PracticePlanProgress? progress;
-  final VoidCallback onStart;
-  final ValueChanged<PracticeSource> onOpenOriginal;
-  final VoidCallback? onRecord;
-  final VoidCallback onEdit;
-  final VoidCallback onOutcomes;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = Theme.of(context).colorScheme;
-    final source = ref.watch(practiceSourceByIdProvider(plan.sourceId));
-    final segmentId = plan.segmentId;
-    final segment = segmentId == null
-        ? null
-        : ref.watch(practiceSegmentByIdProvider(segmentId));
-    final sourceValue = switch (source) {
-      AsyncData(:final value) => value,
-      _ => null,
-    };
-    final sourceTitle = switch (source) {
-      AsyncData(:final value) => value?.title ?? '练习内容已删除',
-      _ => '练习内容',
-    };
-    final segmentTitle = switch (segment) {
-      AsyncData(:final value) => value?.title,
-      _ => null,
-    };
-    final status = _planStatus(plan, today, progress);
-    final canPracticeInline =
-        (sourceValue?.platform == SourcePlatform.bilibili &&
-            sourceValue?.externalId != null) ||
-        (sourceValue?.platform == SourcePlatform.local &&
-            sourceValue?.kind == SourceKind.video &&
-            sourceValue?.canonicalUri?.scheme == 'file');
-
-    return Card(
-      key: ValueKey('plan_card_${plan.id}'),
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 14, 12, 14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  width: 44,
-                  height: 44,
-                  decoration: BoxDecoration(
-                    color: status.complete
-                        ? colors.primaryContainer
-                        : colors.secondaryContainer,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: Icon(
-                    status.complete
-                        ? Icons.check_rounded
-                        : Icons.event_note_rounded,
-                    color: status.complete
-                        ? colors.onPrimaryContainer
-                        : colors.onSecondaryContainer,
-                  ),
-                ),
-                const SizedBox(width: 13),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+              index: _tab,
+              height: 46,
+              keys: const [
+                Key('plans_pending'),
+                Key('plans_done'),
+                Key('plans_all'),
+              ],
+              accent: true,
+              background: Studio.panel,
+              onSelected: (v) => setState(() {
+                _tab = v;
+                _notice = null;
+              }),
+            ),
+            if (_tab == 2) ...[
+              const SizedBox(height: 10),
+              PracticeTabs(
+                labels: const ['进行中', '已结束'],
+                accent: true,
+                background: Studio.panel,
+                index: _ended ? 1 : 0,
+                onSelected: (i) => setState(() => _ended = i == 1),
+              ),
+            ],
+            const SizedBox(height: 12),
+            if (_notice case final notice?)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: StudioCard(
+                  padding: const EdgeInsets.only(left: 14, right: 4),
+                  child: Row(
                     children: [
-                      Text(
-                        plan.name,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w800),
+                      const Icon(
+                        Icons.check_circle_rounded,
+                        color: Studio.lime,
+                        size: 20,
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        segmentTitle == null
-                            ? '$sourceTitle · 整曲'
-                            : '$sourceTitle · $segmentTitle',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: colors.onSurfaceVariant),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(notice, style: practiceText(14))),
+                      RoundAction(
+                        Icons.close_rounded,
+                        '关闭提示',
+                        () => setState(() => _notice = null),
+                        plain: true,
+                        iconSize: 20,
                       ),
                     ],
                   ),
                 ),
-                PopupMenuButton<_PlanAction>(
-                  key: ValueKey('plan_actions_${plan.id}'),
-                  tooltip: '计划操作',
-                  onSelected: (action) {
-                    switch (action) {
-                      case _PlanAction.edit:
-                        onEdit();
-                      case _PlanAction.delete:
-                        onDelete();
-                    }
-                  },
-                  itemBuilder: (context) => const [
-                    PopupMenuItem(
-                      value: _PlanAction.edit,
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.edit_outlined),
-                        title: Text('编辑'),
+              ),
+            if (!loading && !error && visible.isEmpty)
+              StudioCard(
+                child: Column(
+                  children: [
+                    const Companion(size: 74),
+                    const SizedBox(height: 10),
+                    Text(switch (_tab) {
+                      0 => completed > 0 ? '今天的计划都完成啦' : '今天没有待练计划',
+                      1 => '今天还没有完成的计划',
+                      _ => _ended ? '还没有已结束的计划' : '还没有进行中的计划',
+                    }, style: practiceText(16, weight: FontWeight.w700)),
+                    const SizedBox(height: 12),
+                    if (_tab != 2)
+                      PracticePill(
+                        _tab == 0 && completed > 0 ? '查看已完成' : '查看全部计划',
+                        () => setState(
+                          () => _tab = _tab == 0 && completed > 0 ? 1 : 2,
+                        ),
+                      )
+                    else
+                      PracticePill(
+                        '新建计划',
+                        () => context.push('/plans/new'),
+                        arrow: true,
                       ),
-                    ),
-                    PopupMenuItem(
-                      value: _PlanAction.delete,
-                      child: ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: Icon(Icons.delete_outline_rounded),
-                        title: Text('删除'),
-                      ),
-                    ),
                   ],
                 ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 7,
-              children: [
-                _InfoChip(icon: Icons.flag_outlined, label: _goalLabel(plan)),
-                _InfoChip(
-                  icon: Icons.date_range_outlined,
-                  label:
-                      '${_shortDate(plan.startDate)}–${_shortDate(plan.endDate)}',
-                ),
-                _InfoChip(
-                  icon: Icons.repeat_rounded,
-                  label: _weekdayLabel(plan.repeatWeekdays),
-                ),
-                if (plan.reminderTime case final reminder?)
-                  _InfoChip(
-                    icon: Icons.notifications_active_outlined,
-                    label: '${reminder.hhmm} 提醒',
-                  ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            if (progress != null) ...[
-              Row(
-                children: [
-                  Expanded(
-                    child: LinearProgressIndicator(
-                      value: progress!.fraction,
-                      borderRadius: BorderRadius.circular(99),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(_progressLabel(progress!)),
-                ],
               ),
-              const SizedBox(height: 12),
-            ] else
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: Text(
-                  status.label,
-                  style: Theme.of(context).textTheme.labelLarge
-                      ?.copyWith(color: colors.onSurfaceVariant),
-                ),
-              ),
-            Wrap(
-              spacing: 9,
-              runSpacing: 8,
-              alignment: WrapAlignment.end,
-              children: [
-                OutlinedButton.icon(
-                  key: ValueKey('plan_outcomes_${plan.id}'),
-                  onPressed: onOutcomes,
-                  icon: const Icon(Icons.emoji_events_outlined),
-                  label: const Text('成果录音'),
-                ),
-                OutlinedButton.icon(
-                  key: ValueKey('plan_start_${plan.id}'),
-                  onPressed: sourceValue == null
-                      ? null
-                      : canPracticeInline
-                      ? onStart
-                      : () => onOpenOriginal(sourceValue),
-                  icon: Icon(
-                    canPracticeInline
-                        ? Icons.play_arrow_rounded
-                        : Icons.open_in_new_rounded,
-                  ),
-                  label: Text(canPracticeInline ? '开始练习' : '打开原内容'),
-                ),
-                if (onRecord != null)
-                  FilledButton.tonalIcon(
-                    key: ValueKey('plan_record_${plan.id}'),
-                    onPressed: onRecord,
-                    icon: const Icon(Icons.add_task_rounded),
-                    label: Text(progress?.isComplete == true ? '继续补记' : '补记本次'),
-                  ),
-              ],
-            ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-class _RecordPracticeDialog extends StatefulWidget {
-  const _RecordPracticeDialog({required this.progress});
-
-  final PracticePlanProgress progress;
-
-  @override
-  State<_RecordPracticeDialog> createState() => _RecordPracticeDialogState();
-}
-
-class _RecordPracticeDialogState extends State<_RecordPracticeDialog> {
-  late final TextEditingController _controller;
-  String? _error;
-
-  bool get _isLoops => widget.progress.plan.goal.type == PracticeGoalType.loops;
-
-  @override
-  void initState() {
-    super.initState();
-    final goal = widget.progress.plan.goal;
-    final remaining = math.max(
-      1,
-      _isLoops
-          ? goal.targetLoops! - widget.progress.completedLoops
-          : ((goal.targetDuration!.inMilliseconds -
-                        widget.progress.completedDuration.inMilliseconds) /
-                    Duration.millisecondsPerMinute)
-                .ceil(),
-    );
-    _controller = TextEditingController(text: '$remaining');
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  void _submit() {
-    final value = int.tryParse(_controller.text.trim());
-    if (value == null || value <= 0) {
-      setState(() => _error = _isLoops ? '请输入大于 0 的循环次数' : '请输入大于 0 的分钟数');
-      return;
-    }
-    Navigator.pop(
-      context,
-      _PracticeRecordInput(
-        activeDuration: _isLoops ? Duration.zero : Duration(minutes: value),
-        loopCount: _isLoops ? value : 0,
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('补记本次练习'),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            _isLoops
-                ? '播放器会自动记录；如果遗漏，可填写实际循环次数并和今天已有记录累计。'
-                : '播放器会自动记录；如果遗漏，可填写实际练习分钟并和今天已有记录累计。',
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            key: const Key('plan_record_value_field'),
-            controller: _controller,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            textInputAction: TextInputAction.done,
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              labelText: _isLoops ? '循环次数' : '练习分钟',
-              suffixText: _isLoops ? '次' : '分钟',
-              errorText: _error,
-              border: const OutlineInputBorder(),
-            ),
-          ),
+          if (error) StudioAction('读取失败，重新加载', _refresh),
+          if (loading) const Center(child: CircularProgressIndicator()),
         ],
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const Key('plan_record_confirm'),
-          onPressed: _submit,
-          child: const Text('保存记录'),
-        ),
-      ],
+      itemCount: visible.length,
+      itemBuilder: (context, index) {
+        final plan = visible[index];
+        final current = byId[plan.id];
+        return _PlanCard(
+          key: ValueKey('plan_${plan.id}'),
+          plan: plan,
+          today: today,
+          progress: current,
+          onRecord: current == null ? null : () => _record(current, today),
+        );
+      },
     );
   }
 }
 
-class _InfoChip extends StatelessWidget {
-  const _InfoChip({required this.icon, required this.label});
-
-  final IconData icon;
-  final String label;
-
+class _WeekSummary extends ConsumerWidget {
+  const _WeekSummary({required this.summary, required this.today});
+  final PracticeWeekSummary summary;
+  final CalendarDate today;
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(999),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final activity = ref.watch(footprintsProvider).asData?.value;
+    final streak = activity == null
+        ? null
+        : currentPracticeStreak(today, activity.activeDates);
+    final days = summary.days
+        .where((d) => d.sessionCount > 0 && d.date <= today)
+        .length;
+    return StudioCard(
+      key: const Key('practice_week_summary'),
+      padding: const EdgeInsets.fromLTRB(15, 10, 15, 13),
+      child: Column(
         children: [
-          Icon(icon, size: 15, color: colors.onSurfaceVariant),
-          const SizedBox(width: 5),
-          Text(label, style: Theme.of(context).textTheme.labelMedium),
+          Row(
+            children: [
+              const Expanded(child: StudioTitle('本周足迹')),
+              PracticePill(
+                '查看总览',
+                () => context.push('/plans/footprints'),
+                key: const Key('plans_footprints'),
+                height: 38,
+                fontSize: 13,
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final (i, day) in summary.days.indexed)
+                Expanded(
+                  child: Semantics(
+                    label: day.sessionCount > 0 ? '已练习' : '未练习',
+                    child: Column(
+                      children: [
+                        Text(
+                          weekdays[i],
+                          style: practiceText(
+                            13,
+                            color: day.date == today
+                                ? Studio.lime
+                                : Studio.quiet,
+                          ),
+                        ),
+                        const SizedBox(height: 5),
+                        Companion(
+                          size: 32,
+                          active: day.sessionCount > 0 && day.date <= today,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            [
+              '已练 $days 天',
+              if (streak != null) '连续 $streak 天',
+              '本周 ${practiceMinutes(summary.activeDuration)} 分钟',
+            ].join('   ·   '),
+            textAlign: TextAlign.center,
+            style: practiceText(13, color: Studio.quiet),
+          ),
         ],
       ),
     );
@@ -808,165 +337,279 @@ class _InfoChip extends StatelessWidget {
 
 class _EmptyPlans extends StatelessWidget {
   const _EmptyPlans();
-
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 32, 24, 112),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 22),
+    child: Column(
+      children: [
+        Text('让练习成为习惯', style: practiceText(25, weight: FontWeight.w800)),
+        const SizedBox(height: 20),
+        const Companion(size: 172),
+        const SizedBox(height: 18),
+        StudioCard(
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Container(
-                width: 88,
-                height: 88,
-                decoration: BoxDecoration(
-                  color: colors.primaryContainer,
-                  borderRadius: BorderRadius.circular(28),
-                ),
-                child: Icon(
-                  Icons.event_note_rounded,
-                  size: 42,
-                  color: colors.onPrimaryContainer,
-                ),
-              ),
-              const SizedBox(height: 24),
-              Text(
-                '还没有练习计划',
-                style: Theme.of(context).textTheme.headlineSmall
-                    ?.copyWith(fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 9),
-              Text(
-                '选择练习库中的整曲或片段，设置每天的循环次数或练习时长。',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.bodyLarge
-                    ?.copyWith(color: colors.onSurfaceVariant, height: 1.5),
-              ),
-              const SizedBox(height: 22),
-              FilledButton.icon(
+              const StudioTitle('还没有练习计划', subtitle: '从练习库选择一首曲目，设置一个轻松的小目标。'),
+              const SizedBox(height: 20),
+              StudioAction(
+                '新建计划',
+                () => context.push('/plans/new'),
                 key: const Key('plans_empty_create'),
-                onPressed: () => context.push('/plans/new'),
-                icon: const Icon(Icons.add_rounded),
-                label: const Text('创建第一个计划'),
-              ),
-              const SizedBox(height: 8),
-              TextButton(
-                onPressed: () => context.go('/library'),
-                child: const Text('先去练习库看看'),
               ),
             ],
           ),
         ),
-      ),
-    );
-  }
+      ],
+    ),
+  );
 }
 
-class _LoadError extends StatelessWidget {
-  const _LoadError({required this.onRetry});
+class _PlanCard extends ConsumerWidget {
+  const _PlanCard({
+    required this.plan,
+    required this.today,
+    required this.progress,
+    this.onRecord,
+    super.key,
+  });
+  final PracticePlan plan;
+  final CalendarDate today;
+  final PracticePlanProgress? progress;
+  final VoidCallback? onRecord;
+  String get path => '/plans/${Uri.encodeComponent(plan.id)}';
 
-  final VoidCallback onRetry;
+  Future<void> _manage(BuildContext context, WidgetRef ref) async {
+    final action = await studioSheet<String>(
+      context,
+      title: '管理计划',
+      builder: (sheet) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(plan.name, style: practiceText(14, color: Studio.quiet)),
+          for (final (id, label, icon) in [
+            ('edit', '编辑计划', Icons.edit_outlined),
+            ('reminder', '提醒设置', Icons.notifications_outlined),
+            ('delete', '删除计划', Icons.delete_outline_rounded),
+          ])
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: Icon(icon, color: id == 'delete' ? Studio.danger : null),
+              title: Text(
+                label,
+                style: practiceText(
+                  16,
+                  color: id == 'delete' ? Studio.danger : PracticeColors.paper,
+                ),
+              ),
+              onTap: () => Navigator.pop(sheet, id),
+            ),
+          const SizedBox(height: 8),
+          StudioAction('取消', () => Navigator.pop(sheet), secondary: true),
+        ],
+      ),
+    );
+    if (!context.mounted || action == null) return;
+    if (action != 'delete') {
+      context.push('$path/$action');
+      return;
+    }
+    final confirmed = await studioSheet<bool>(
+      context,
+      title: '删除练习计划？',
+      builder: (sheet) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '「${plan.name}」将从计划列表移除，已有练习记录和录音仍会保留。',
+            style: practiceText(15, color: Studio.quiet, height: 1.5),
+          ),
+          const SizedBox(height: 22),
+          StudioAction('保留计划', () => Navigator.pop(sheet), secondary: true),
+          const SizedBox(height: 10),
+          StudioAction(
+            '删除计划',
+            () => Navigator.pop(sheet, true),
+            danger: true,
+            key: const Key('plan_confirm_delete'),
+          ),
+        ],
+      ),
+    );
+    if (!context.mounted || confirmed != true) return;
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(practicePlanServiceProvider).delete(plan);
+      if (messenger.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text('已删除「${plan.name}」')));
+      }
+    } on Object {
+      if (messenger.mounted) {
+        messenger.showSnackBar(const SnackBar(content: Text('删除失败，请稍后重试')));
+      }
+    }
+  }
 
   @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.sync_problem_outlined, size: 48),
-            const SizedBox(height: 14),
-            const Text('暂时无法读取练习计划'),
-            const SizedBox(height: 12),
-            FilledButton.tonal(onPressed: onRetry, child: const Text('重试')),
-          ],
-        ),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final source = ref.watch(practiceSourceByIdProvider(plan.sourceId));
+    final media = source.asData?.value;
+    final segmentId = plan.segmentId;
+    final segment = segmentId == null
+        ? null
+        : ref.watch(practiceSegmentByIdProvider(segmentId));
+    final section = segment?.asData?.value;
+    final scope = segmentId == null
+        ? '整曲'
+        : section == null
+        ? segment!.isLoading
+              ? '正在读取片段'
+              : '片段不可用'
+        : '${section.title} · ${songRange(section.start, section.end)}';
+    final completed = progress?.isComplete == true;
+    final active = progress?.sessions.isNotEmpty == true;
+    final inline = media?.canPracticeInApp != false;
+    final disabled = media == null || segmentId != null && section == null;
+    final date =
+        plan.startDate.year == plan.endDate.year &&
+            today.year == plan.startDate.year
+        ? '${shortDay(plan.startDate)} – ${shortDay(plan.endDate)}'
+        : '${plan.startDate} – ${plan.endDate}';
+    Future<void> start() async {
+      if (media == null) return;
+      if (inline) {
+        context.push(planPlayerLocation(plan));
+        return;
+      }
+      try {
+        if (await ref.read(sourceLauncherProvider).open(media)) return;
+      } on Object {
+        /* keep the plan available for another attempt */
+      }
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('暂时无法打开原内容')));
+      }
+    }
+
+    return StudioCard(
+      padding: const EdgeInsets.fromLTRB(16, 10, 16, 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  plan.name,
+                  style: practiceText(18, weight: FontWeight.w700),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              PracticePill(
+                '更多',
+                () => _manage(context, ref),
+                key: ValueKey('plan_actions_${plan.id}'),
+                icon: Icons.more_horiz_rounded,
+                border: Colors.transparent,
+                color: Colors.transparent,
+                padding: 5,
+              ),
+            ],
+          ),
+          Text(
+            '${media?.title ?? (source.isLoading ? '练习内容' : '练习内容不可用')} · $scope',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: practiceText(14, color: Studio.quiet),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${repeatLabel(plan.repeatWeekdays)} · $date',
+            style: practiceText(13, color: Studio.quiet),
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  progress != null
+                      ? '今日已练'
+                      : plan.endDate < today
+                      ? '已结束'
+                      : plan.startDate > today
+                      ? '尚未开始'
+                      : '今天休息',
+                  style: practiceText(14),
+                ),
+              ),
+              Text(
+                progress == null
+                    ? goalLabel(plan.goal)
+                    : progressLabel(progress!),
+                style: practiceText(
+                  14,
+                  color: Studio.lime,
+                  weight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(width: 6),
+              PracticePill(
+                plan.reminderTime == null ? '设置提醒' : plan.reminderTime!.hhmm,
+                () => context.push('$path/reminder'),
+                key: ValueKey('plan_reminder_${plan.id}'),
+                icon: plan.reminderTime == null
+                    ? Icons.notifications_none_rounded
+                    : Icons.notifications_active_outlined,
+                fontSize: 12,
+                padding: 4,
+                color: Colors.transparent,
+                border: Colors.transparent,
+              ),
+            ],
+          ),
+          if (progress != null) PlanProgressBar(progress!.fraction),
+          const SizedBox(height: 14),
+          StudioAction(
+            !inline
+                ? '打开原内容'
+                : completed
+                ? '再练一次'
+                : active
+                ? '继续练习'
+                : '开始练习',
+            disabled ? null : start,
+            key: ValueKey('plan_start_${plan.id}'),
+            height: 46,
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: PracticePill(
+                  '成果录音',
+                  () => context.push('$path/recordings'),
+                  key: ValueKey('plan_outcomes_${plan.id}'),
+                  icon: Icons.mic_none_rounded,
+                  height: 42,
+                ),
+              ),
+              if (onRecord != null) ...[
+                const SizedBox(width: 10),
+                Expanded(
+                  child: PracticePill(
+                    '补记练习',
+                    onRecord,
+                    key: ValueKey('plan_record_${plan.id}'),
+                    icon: Icons.edit_note_rounded,
+                    height: 42,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
       ),
     );
   }
-}
-
-class _PracticeRecordInput {
-  const _PracticeRecordInput({
-    required this.activeDuration,
-    required this.loopCount,
-  });
-
-  final Duration activeDuration;
-  final int loopCount;
-}
-
-class _PlanStatus {
-  const _PlanStatus(this.label, {this.complete = false});
-
-  final String label;
-  final bool complete;
-}
-
-enum _PlanAction { edit, delete }
-
-_PlanStatus _planStatus(
-  PracticePlan plan,
-  CalendarDate today,
-  PracticePlanProgress? progress,
-) {
-  if (today < plan.startDate) return const _PlanStatus('尚未开始');
-  if (today > plan.endDate) return const _PlanStatus('已结束');
-  if (!plan.isScheduledOn(today)) return const _PlanStatus('今天休息');
-  if (progress?.isComplete == true) {
-    return const _PlanStatus('今日已完成', complete: true);
-  }
-  return const _PlanStatus('今日待完成');
-}
-
-int _planSortRank(PracticePlan plan, CalendarDate today) {
-  if (plan.isScheduledOn(today)) return 0;
-  if (today >= plan.startDate && today <= plan.endDate) return 1;
-  if (today < plan.startDate) return 2;
-  return 3;
-}
-
-String _goalLabel(PracticePlan plan) {
-  return switch (plan.goal.type) {
-    PracticeGoalType.loops => '每天 ${plan.goal.targetLoops} 次循环',
-    PracticeGoalType.duration => '每天 ${plan.goal.targetDuration!.inMinutes} 分钟',
-  };
-}
-
-String _progressLabel(PracticePlanProgress progress) {
-  return switch (progress.plan.goal.type) {
-    PracticeGoalType.loops =>
-      '${progress.completedLoops}/${progress.plan.goal.targetLoops} 次',
-    PracticeGoalType.duration =>
-      '${progress.completedDuration.inMinutes}/'
-          '${progress.plan.goal.targetDuration!.inMinutes} 分钟',
-  };
-}
-
-String _weekdayLabel(Set<int> weekdays) {
-  if (weekdays.length == 7) return '每天';
-  const labels = ['一', '二', '三', '四', '五', '六', '日'];
-  final sorted = weekdays.toList()..sort();
-  return sorted.map((day) => '周${labels[day - 1]}').join('、');
-}
-
-String _shortDate(CalendarDate date) => '${date.month}/${date.day}';
-
-String _formatSummaryDuration(Duration duration) {
-  if (duration < const Duration(minutes: 1)) return '${duration.inSeconds} 秒';
-  if (duration < const Duration(hours: 1)) return '${duration.inMinutes} 分钟';
-  final minutes = duration.inMinutes.remainder(60);
-  return minutes == 0
-      ? '${duration.inHours} 小时'
-      : '${duration.inHours}时$minutes分';
-}
-
-void _showMessage(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
 }

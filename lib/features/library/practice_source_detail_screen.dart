@@ -1,15 +1,32 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/platform/text_share_gateway.dart';
+import '../../app/practice_design/practice_design.dart';
+import '../../domain/practice_plan/calendar_date.dart';
+import '../../domain/practice_plan/practice_plan.dart';
+import '../audio_tools/algorithm_providers.dart';
+import '../audio_tools/domain/algorithm_task.dart';
+import '../audio_tools/domain/legacy_algorithm_models.dart';
+import '../plans/practice_plan_providers.dart';
+import '../player/practice_resume_providers.dart';
+import '../recordings/practice_recording_providers.dart';
+import 'presentation/song_collection_picker.dart';
+import 'presentation/song_metrics.dart';
+import 'domain/song_progress.dart';
 import '../../domain/practice_segment/practice_segment.dart';
 import '../../domain/practice_source/practice_source.dart';
+import '../../media/adapters/online_video_links.dart';
 import '../recordings/presentation/practice_recording_list.dart';
 import '../segments/practice_segment_providers.dart';
 import '../segments/presentation/practice_segment_card.dart';
 import '../segments/presentation/practice_segment_editor_sheet.dart';
+import '../segments/presentation/practice_segment_note.dart';
 import 'presentation/source_artwork.dart';
 import 'practice_source_providers.dart';
 
@@ -46,12 +63,11 @@ class _SourceDetailView extends ConsumerWidget {
 
   final PracticeSource source;
 
-  bool get _canPracticeInline =>
-      (source.platform == SourcePlatform.bilibili &&
-          source.externalId != null) ||
-      (source.platform == SourcePlatform.local &&
-          source.kind == SourceKind.video &&
-          source.canonicalUri?.scheme == 'file');
+  bool get _canPracticeInline => source.canPracticeInApp;
+  bool get _canAnalyse =>
+      source.platform == SourcePlatform.local &&
+      _canPracticeInline &&
+      (kDebugMode && Platform.isAndroid);
 
   Future<void> _openOriginal(BuildContext context, WidgetRef ref) async {
     try {
@@ -90,7 +106,7 @@ class _SourceDetailView extends ConsumerWidget {
         title: const Text('删除练习内容？'),
         content: Text(
           source.platform == SourcePlatform.local
-              ? '「${source.title}」、其练习片段和 GuitarPal 保存的视频副本将从本机移除。'
+              ? '「${source.title}」、其练习片段和 MelPal 保存的视频副本将从本机移除。'
               : '「${source.title}」及其练习片段将从本机移除。',
         ),
         actions: [
@@ -295,281 +311,501 @@ class _SourceDetailView extends ConsumerWidget {
     }
   }
 
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final colors = Theme.of(context).colorScheme;
-    final segments = ref.watch(practiceSegmentsProvider(source.id));
-    final loadedSegments = segments.asData?.value;
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('练习详情'),
-        actions: [
-          PopupMenuButton<_DetailAction>(
-            tooltip: '更多操作',
-            onSelected: (action) {
-              switch (action) {
-                case _DetailAction.toggleCompleted:
-                  _setCompleted(context, ref, !source.isCompleted);
-                case _DetailAction.refreshMetadata:
-                  _refreshMetadata(context, ref);
-                case _DetailAction.rename:
-                  _rename(context, ref);
-                case _DetailAction.delete:
-                  _delete(context, ref);
-              }
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem(
-                key: const Key('source_detail_toggle_completed'),
-                value: _DetailAction.toggleCompleted,
-                child: Text(source.isCompleted ? '移回待练' : '标记为完成'),
-              ),
-              if (source.platform != SourcePlatform.local)
-                const PopupMenuItem(
-                  key: Key('source_detail_refresh_metadata'),
-                  value: _DetailAction.refreshMetadata,
-                  child: Text('刷新标题和封面'),
+  void _start(BuildContext context, WidgetRef ref, {bool audio = false}) {
+    final saved = ref.read(practiceResumeProvider).asData?.value;
+    context.push(
+      '/practice/${Uri.encodeComponent(source.id)}${audio ? '?tool=audio' : ''}',
+      extra: saved?.sourceId == source.id ? saved?.encode() : null,
+    );
+  }
+
+  Future<void> _panel(
+    BuildContext context,
+    WidgetRef ref, {
+    SongMetric? metric,
+  }) async {
+    if (metric == SongMetric.chords) {
+      if (_canAnalyse) {
+        _start(context, ref, audio: true);
+      } else if (source.platform == SourcePlatform.local) {
+        _showMessage(context, '当前版本暂未开放本地视频分析。');
+      } else {
+        _showMessage(context, '扒谱与分轨仅支持已导入的本地视频。');
+      }
+      return;
+    }
+    void startFromPanel() {
+      if (context.mounted) _start(context, ref);
+    }
+
+    // Read again inside the sheet so edits and deletes are reflected in place.
+    await showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      useSafeArea: true,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xff171523),
+      showDragHandle: true,
+      builder: (sheet) => Theme(
+        data: PracticeColors.theme(sheet),
+        child: SafeArea(
+          child: Consumer(
+            builder: (context, ref, _) {
+              final updated =
+                  ref
+                      .watch(practiceSourceByIdProvider(source.id))
+                      .asData
+                      ?.value ??
+                  source;
+              final current = _SourceDetailView(source: updated);
+              final segments = ref.watch(practiceSegmentsProvider(source.id));
+              final rows = segments.asData?.value;
+              return ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight: MediaQuery.sizeOf(context).height * .82,
                 ),
-              const PopupMenuItem(
-                value: _DetailAction.rename,
-                child: Text('重命名'),
-              ),
-              const PopupMenuItem(
-                value: _DetailAction.delete,
-                child: Text('删除'),
-              ),
-            ],
-          ),
-        ],
-      ),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Card(
-                    margin: EdgeInsets.zero,
-                    child: Padding(
-                      padding: const EdgeInsets.all(20),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (source.thumbnailUri != null) ...[
-                            AspectRatio(
-                              key: const Key('source_detail_artwork'),
-                              aspectRatio: 16 / 9,
-                              child: SourceArtwork(
-                                platform: source.platform,
-                                thumbnailUri: source.thumbnailUri,
-                                borderRadius: 16,
-                              ),
-                            ),
-                            const SizedBox(height: 20),
-                          ],
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              CircleAvatar(
-                                radius: 28,
-                                backgroundColor: colors.primaryContainer,
-                                foregroundColor: colors.onPrimaryContainer,
-                                child: Icon(_platformIcon(source.platform)),
-                              ),
-                              const SizedBox(width: 16),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      source.title,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleLarge
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w800,
-                                          ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      _platformLabel(source.platform),
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .labelLarge
-                                          ?.copyWith(color: colors.primary),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Container(
-                                      key: const Key(
-                                        'source_detail_completion_status',
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 9,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: source.isCompleted
-                                            ? colors.primaryContainer
-                                            : colors.surfaceContainerHighest,
-                                        borderRadius: BorderRadius.circular(99),
-                                      ),
-                                      child: Text(
-                                        source.isCompleted ? '已完成' : '待练',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall
-                                            ?.copyWith(
-                                              color: source.isCompleted
-                                                  ? colors.onPrimaryContainer
-                                                  : colors.onSurfaceVariant,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                    ),
-                                    if (source.externalId case final id?) ...[
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '内容 ID：$id',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: colors.onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ],
-                                    if (source.duration case final duration?
-                                        when duration > Duration.zero) ...[
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        '时长：${_formatDuration(duration)}',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: colors.onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ],
+                child: ListView(
+                  shrinkWrap: true,
+                  padding: const EdgeInsets.fromLTRB(18, 0, 18, 24),
+                  children: [
+                    if (metric == null) ...[
+                      if (updated.thumbnailUri != null)
+                        AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: SourceArtwork(
+                            platform: updated.platform,
+                            thumbnailUri: updated.thumbnailUri,
+                            borderRadius: 22,
                           ),
-                          const SizedBox(height: 20),
-                          if (_canPracticeInline)
-                            FilledButton.icon(
-                              key: const Key('source_detail_start_practice'),
-                              onPressed: () => context.push(
-                                '/library/source/'
-                                '${Uri.encodeComponent(source.id)}/practice',
-                              ),
-                              icon: const Icon(Icons.play_arrow_rounded),
-                              label: const Text('开始练习'),
-                            )
-                          else
-                            Container(
-                              padding: const EdgeInsets.all(14),
-                              decoration: BoxDecoration(
-                                color: colors.surfaceContainerHighest,
-                                borderRadius: BorderRadius.circular(14),
-                              ),
-                              child: const Text(
-                                '此来源当前为引用模式。可以保存在练习库并打开原内容，App 内播放将在对应平台适配后开放。',
-                              ),
-                            ),
-                          const SizedBox(height: 10),
-                          OutlinedButton.icon(
-                            key: const Key('source_detail_add_to_plan'),
-                            onPressed: () => context.push(
-                              '/plans/new?sourceId='
-                              '${Uri.encodeQueryComponent(source.id)}',
-                            ),
-                            icon: const Icon(Icons.playlist_add_rounded),
-                            label: const Text('加入练习计划'),
-                          ),
-                          const SizedBox(height: 10),
-                          if (source.platform != SourcePlatform.local)
-                            OutlinedButton.icon(
-                              onPressed: () => _openOriginal(context, ref),
-                              icon: const Icon(Icons.open_in_new_rounded),
-                              label: const Text('打开原内容'),
-                            )
-                          else
-                            Text(
-                              '视频副本保存在 GuitarPal 的私有目录，删除本练习时会一并清理。',
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(color: colors.onSurfaceVariant),
-                            ),
-                        ],
+                        ),
+                      const SizedBox(height: 10),
+                      _SourceInformationCard(source: updated),
+                      if (updated.platform == SourcePlatform.local)
+                        const Padding(
+                          padding: EdgeInsets.all(14),
+                          child: Text('视频副本保存在应用私有目录，删除曲目时会一并清理。'),
+                        ),
+                    ],
+                    if (metric == SongMetric.notes) ...[
+                      _SourceNoteCard(
+                        source: updated,
+                        onEdit: () => current._editSourceNote(context, ref),
+                        onExport: rows == null
+                            ? null
+                            : () => current._exportNotes(context, ref, rows),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  _SourceInformationCard(source: source),
-                  const SizedBox(height: 16),
-                  _SourceNoteCard(
-                    source: source,
-                    onEdit: () => _editSourceNote(context, ref),
-                    onExport: loadedSegments == null
-                        ? null
-                        : () => _exportNotes(context, ref, loadedSegments),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    '练习片段',
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 10),
-                  segments.when(
-                    loading: () => const LinearProgressIndicator(),
-                    error: (_, _) => const Text('暂时无法读取练习片段'),
-                    data: (items) => _SegmentList(
-                      items: items,
-                      canPracticeInline: _canPracticeInline,
-                      onOpen: (segment) {
-                        final segmentId = Uri.encodeQueryComponent(segment.id);
-                        context.push(
-                          '/library/source/'
-                          '${Uri.encodeComponent(source.id)}/practice'
-                          '?segmentId=$segmentId',
-                        );
-                      },
-                      onEdit: (segment) => _editSegment(context, ref, segment),
-                      onDelete: (segment) =>
-                          _deleteSegment(context, ref, segment),
-                    ),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    '练习录音',
-                    style: Theme.of(context).textTheme.titleMedium
-                        ?.copyWith(fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 10),
-                  PracticeRecordingList(
-                    sourceId: source.id,
-                    segments: loadedSegments ?? const [],
-                    canStartPractice: _canPracticeInline,
-                    onStartPractice: _canPracticeInline
-                        ? () => context.push(
-                            '/library/source/'
-                            '${Uri.encodeComponent(source.id)}/practice',
-                          )
-                        : null,
-                  ),
-                ],
-              ),
-            ),
+                      for (final item in rows ?? const <PracticeSegment>[])
+                        if (item.note?.trim().isNotEmpty == true)
+                          ListTile(
+                            title: Text(item.title),
+                            subtitle: Text(item.note!),
+                            trailing: const Icon(Icons.edit_outlined),
+                            onTap: () =>
+                                editPracticeSegmentNote(context, ref, item),
+                          ),
+                    ],
+                    if (metric == SongMetric.segments) ...[
+                      Text(
+                        '曲目片段',
+                        style: practiceText(20, weight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 14),
+                      segments.when(
+                        loading: () => const LinearProgressIndicator(),
+                        error: (_, _) => const Text('暂时无法读取练习片段'),
+                        data: (items) => _SegmentList(
+                          items: items,
+                          canPracticeInline: _canPracticeInline,
+                          onOpen: (segment) {
+                            final location = Uri(
+                              path:
+                                  '/practice/${Uri.encodeComponent(source.id)}',
+                              queryParameters: {'segmentId': segment.id},
+                            );
+                            final router = GoRouter.of(context);
+                            Navigator.pop(sheet);
+                            router.push(location.toString());
+                          },
+                          onEdit: (s) => current._editSegment(context, ref, s),
+                          onDelete: (s) =>
+                              current._deleteSegment(context, ref, s),
+                        ),
+                      ),
+                      if (_canPracticeInline && rows?.isEmpty == true)
+                        FilledButton(
+                          onPressed: () {
+                            Navigator.pop(sheet);
+                            startFromPanel();
+                          },
+                          child: const Text('开始练习'),
+                        ),
+                    ],
+                    if (metric == SongMetric.recordings) ...[
+                      Text(
+                        '练习录音',
+                        style: practiceText(20, weight: FontWeight.w700),
+                      ),
+                      const SizedBox(height: 12),
+                      PracticeRecordingList(
+                        sourceId: source.id,
+                        onOpenPerformance: (id) {
+                          final router = GoRouter.of(context);
+                          Navigator.pop(sheet);
+                          router.push(
+                            Uri(
+                              path: '/performance/review',
+                              queryParameters: {'takeId': id},
+                            ).toString(),
+                          );
+                        },
+                        segments: rows ?? const [],
+                        canStartPractice: _canPracticeInline,
+                        onStartPractice: _canPracticeInline
+                            ? () {
+                                Navigator.pop(sheet);
+                                startFromPanel();
+                              }
+                            : null,
+                      ),
+                    ],
+                  ],
+                ),
+              );
+            },
           ),
         ),
       ),
     );
   }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final segments = ref
+        .watch(practiceSegmentsProvider(source.id))
+        .asData
+        ?.value;
+    final notes =
+        (source.note?.trim().isNotEmpty == true ? 1 : 0) +
+        (segments?.where((s) => s.note?.trim().isNotEmpty == true).length ?? 0);
+    final recordings =
+        ref
+            .watch(practiceRecordingsForSourceProvider(source.id))
+            .asData
+            ?.value ??
+        const [];
+    final local = source.platform == SourcePlatform.local;
+    final performance =
+        kDebugMode &&
+        Platform.isAndroid &&
+        local &&
+        source.kind == SourceKind.video;
+    final showStart = _canPracticeInline || source.instagramPreview != null;
+    final progress =
+        ref.watch(songProgressProvider)[source.id] ?? const SongProgress();
+    final results = local
+        ? ref
+                  .watch(algorithmTasksProvider)
+                  .asData
+                  ?.value
+                  .where(
+                    (t) =>
+                        t.linkedSourceId == source.id &&
+                        t.operation == AlgorithmOperation.chords &&
+                        t.mediaBindingJson != null &&
+                        t.resultJson != null &&
+                        t.state == AlgorithmTaskState.completed,
+                  )
+                  .length ??
+              0
+        : 0;
+    final plans =
+        ref
+            .watch(practicePlansProvider)
+            .asData
+            ?.value
+            .where((p) => p.sourceId == source.id) ??
+        const <PracticePlan>[];
+    final today = ref.watch(currentCalendarDateProvider);
+    final next = _nextPractice(plans, today);
+    void addPlan() => context.push(
+      Uri(
+        path: '/plans/quick',
+        queryParameters: {'sourceId': source.id},
+      ).toString(),
+    );
+    void stage(String path) => context.push(
+      Uri(
+        path: '/performance/$path',
+        queryParameters: {'sourceId': source.id},
+      ).toString(),
+    );
+    return PracticePage(
+      scene: PracticeScene.detail,
+      darkHeader: false,
+      maxWidth: 460,
+      footer: PracticeSurface(
+        radius: 30,
+        color: const Color(0xde101117),
+        borderColor: Colors.transparent,
+        onTap: next == null
+            ? addPlan
+            : () => context.push(
+                '/plans/${Uri.encodeComponent(next.plan.id)}/edit',
+              ),
+        padding: const EdgeInsets.symmetric(horizontal: 18),
+        child: SizedBox(
+          height: 48,
+          child: Row(
+            children: [
+              const Icon(
+                Icons.access_time_rounded,
+                size: 20,
+                color: PracticeColors.paper,
+              ),
+              const SizedBox(width: 8),
+              Text('下次练习', style: practiceText(14)),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  next == null
+                      ? '安排练习'
+                      : _planSummary(next.plan, next.day, today),
+                  textAlign: TextAlign.right,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: practiceText(13, color: PracticeColors.subtle),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: PracticeColors.paper,
+              ),
+            ],
+          ),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PracticeHeading(
+            '曲目详情',
+            dark: false,
+            trailing: [
+              PopupMenuButton<_DetailAction>(
+                tooltip: '更多操作',
+                icon: const Icon(
+                  Icons.more_horiz_rounded,
+                  color: PracticeColors.ink,
+                ),
+                style: IconButton.styleFrom(
+                  side: const BorderSide(color: PracticeColors.lightOutline),
+                  fixedSize: const Size.square(44),
+                ),
+                onSelected: (action) {
+                  switch (action) {
+                    case _DetailAction.toggleCompleted:
+                      _setCompleted(context, ref, !source.isCompleted);
+                    case _DetailAction.refreshMetadata:
+                      _refreshMetadata(context, ref);
+                    case _DetailAction.rename:
+                      _rename(context, ref);
+                    case _DetailAction.delete:
+                      _delete(context, ref);
+                    case _DetailAction.info:
+                      _panel(context, ref);
+                    case _DetailAction.folder:
+                      addSongToFolder(context, ref, source.id);
+                    case _DetailAction.takes:
+                      stage('takes');
+                  }
+                },
+                itemBuilder: (_) => [
+                  PopupMenuItem(
+                    key: const Key('source_detail_toggle_completed'),
+                    value: _DetailAction.toggleCompleted,
+                    child: Text(source.isCompleted ? '移回待练' : '标记为完成'),
+                  ),
+                  const PopupMenuItem(
+                    value: _DetailAction.folder,
+                    child: Text('加入曲集'),
+                  ),
+                  const PopupMenuItem(
+                    value: _DetailAction.info,
+                    child: Text('来源信息'),
+                  ),
+                  if (performance)
+                    const PopupMenuItem(
+                      key: Key('source_detail_performance_takes'),
+                      value: _DetailAction.takes,
+                      child: Text('演奏录音'),
+                    ),
+                  if (!local)
+                    const PopupMenuItem(
+                      key: Key('source_detail_refresh_metadata'),
+                      value: _DetailAction.refreshMetadata,
+                      child: Text('刷新标题和封面'),
+                    ),
+                  const PopupMenuItem(
+                    value: _DetailAction.rename,
+                    child: Text('重命名'),
+                  ),
+                  const PopupMenuItem(
+                    value: _DetailAction.delete,
+                    child: Text('删除'),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          PracticeSurface(
+            gradient: PracticeColors.cardGradient,
+            borderColor: const Color(0x40c2b1eb),
+            radius: 28,
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        source.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: practiceText(22, weight: FontWeight.bold),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      progress.status(source),
+                      key: const Key('source_detail_completion_status'),
+                      style: practiceText(12, color: PracticeColors.subtle),
+                    ),
+                    const SizedBox(width: 8),
+                    const Icon(
+                      Icons.music_note_rounded,
+                      color: PracticeColors.lime,
+                      size: 18,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                GestureDetector(
+                  onTap: () => _panel(context, ref),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                    child: SongMotif(),
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Row(
+                  children: [
+                    if (showStart) ...[
+                      Expanded(
+                        flex: 11,
+                        child: PracticePill(
+                          _canPracticeInline
+                              ? (progress.started ? '继续练习' : '开始练习')
+                              : '预览帖子',
+                          () => _start(context, ref),
+                          key: const Key('source_detail_start_practice'),
+                          color: const Color(0xff3c2b93),
+                          icon: Icons.play_arrow_outlined,
+                          padding: 6,
+                          border: Colors.transparent,
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                    ],
+                    Expanded(
+                      flex: 10,
+                      child: PracticePill(
+                        '加入计划',
+                        addPlan,
+                        key: const Key('source_detail_add_to_plan'),
+                        icon: Icons.add_rounded,
+                        height: 36,
+                        padding: 6,
+                        color: Colors.transparent,
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      flex: 10,
+                      child: performance
+                          ? PracticePill(
+                              '去演奏',
+                              () => stage('prepare'),
+                              key: const Key('source_detail_performance'),
+                              icon: Icons.headphones_outlined,
+                              height: 36,
+                              padding: 6,
+                              color: Colors.transparent,
+                            )
+                          : PracticePill(
+                              local ? '来源信息' : '打开原文',
+                              local
+                                  ? () => _panel(context, ref)
+                                  : () => _openOriginal(context, ref),
+                              icon: local ? Icons.info_outline : Icons.link,
+                              height: 36,
+                              padding: 6,
+                              color: Colors.transparent,
+                            ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text('练习记录', style: practiceText(20, weight: FontWeight.bold)),
+          const SizedBox(height: 14),
+          SongMetrics(
+            notes: notes,
+            segments: segments?.length ?? 0,
+            recordings: recordings.length,
+            recordingTime: recordings.fold(
+              Duration.zero,
+              (total, r) => total + r.duration,
+            ),
+            chords: results,
+            canAnalyse: _canAnalyse,
+            localVideo: local,
+            onSelect: (m) => _panel(context, ref, metric: m),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+({PracticePlan plan, CalendarDate day})? _nextPractice(
+  Iterable<PracticePlan> plans,
+  CalendarDate today,
+) {
+  ({PracticePlan plan, CalendarDate day})? best;
+  for (final plan in plans) {
+    final begin = plan.startDate > today ? plan.startDate : today;
+    for (var i = 0; i < 7; i++) {
+      final d = CalendarDate(begin.year, begin.month, begin.day).addDays(i);
+      if (d > plan.endDate) break;
+      if (!plan.isScheduledOn(d)) continue;
+      if (best == null || d < best.day) best = (plan: plan, day: d);
+      break;
+    }
+  }
+  return best;
+}
+
+String _planSummary(PracticePlan plan, CalendarDate day, CalendarDate today) {
+  final date = day == today
+      ? '今天'
+      : '${day.month}月${day.day}日 周${'一二三四五六日'[day.weekday - 1]}';
+  final target = plan.goal.targetDuration;
+  return '$date · ${target == null ? '${plan.goal.targetLoops} 遍' : '${target.inMinutes} 分钟'}';
 }
 
 class _RenameSourceDialog extends StatefulWidget {
@@ -737,7 +973,7 @@ class _SegmentList extends StatelessWidget {
                 final sourceId = Uri.encodeQueryComponent(segment.sourceId);
                 final segmentId = Uri.encodeQueryComponent(segment.id);
                 context.push(
-                  '/plans/new?sourceId=$sourceId&segmentId=$segmentId',
+                  '/plans/quick?sourceId=$sourceId&segmentId=$segmentId',
                 );
               },
               onEdit: () => onEdit(segment),
@@ -1012,7 +1248,15 @@ class _InformationRow extends StatelessWidget {
   }
 }
 
-enum _DetailAction { toggleCompleted, refreshMetadata, rename, delete }
+enum _DetailAction {
+  toggleCompleted,
+  refreshMetadata,
+  rename,
+  delete,
+  folder,
+  info,
+  takes,
+}
 
 enum _NoteExportAction { share, copy }
 
@@ -1028,19 +1272,9 @@ String _platformLabel(SourcePlatform platform) {
     SourcePlatform.youtube => 'YouTube',
     SourcePlatform.bilibili => 'Bilibili',
     SourcePlatform.douyin => '抖音',
+    SourcePlatform.instagram => 'Instagram',
     SourcePlatform.xiaohongshu => '小红书',
     SourcePlatform.genericWeb => '网页链接',
-  };
-}
-
-IconData _platformIcon(SourcePlatform platform) {
-  return switch (platform) {
-    SourcePlatform.local => Icons.video_file_rounded,
-    SourcePlatform.youtube => Icons.play_circle_fill_rounded,
-    SourcePlatform.bilibili => Icons.smart_display_rounded,
-    SourcePlatform.douyin => Icons.music_note_rounded,
-    SourcePlatform.xiaohongshu => Icons.menu_book_rounded,
-    SourcePlatform.genericWeb => Icons.public_rounded,
   };
 }
 

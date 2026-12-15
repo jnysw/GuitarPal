@@ -15,6 +15,49 @@ void main() {
     );
   });
 
+  test(
+    'note edits keep later title, range and tempo changes, and allow clearing',
+    () async {
+      final segment = await service.create(
+        sourceId: 'source-1',
+        title: '原片段',
+        start: Duration.zero,
+        end: const Duration(seconds: 4),
+      );
+      final newer = segment.copyWith(
+        title: '新的片段',
+        start: const Duration(seconds: 2),
+        end: const Duration(seconds: 6),
+        preferredSpeed: .67,
+      );
+      await repository.save(newer);
+      await service.updateNote(segment, '  前两拍慢一点 ');
+      final updated = repository.segments.single;
+      expect(updated.note, '前两拍慢一点');
+      expect(updated.title, newer.title);
+      expect(updated.start, newer.start);
+      expect(updated.end, newer.end);
+      expect(updated.preferredSpeed, newer.preferredSpeed);
+      await service.updateNote(updated, '   ');
+      expect(repository.segments.single.note, isNull);
+    },
+  );
+
+  test('stale note editor cannot overwrite another note or restore deleted segments', () async {
+    final segment = await service.create(
+      sourceId: 'source-1',
+      title: '片段',
+      start: Duration.zero,
+      end: const Duration(seconds: 4),
+    );
+    await service.updateNote(segment, '已更新');
+    await expectLater(service.updateNote(segment, '覆盖'), throwsFormatException);
+    expect(repository.segments.single.note, '已更新');
+    await service.delete(segment);
+    await expectLater(service.updateNote(segment, '重建'), throwsFormatException);
+    expect(repository.segments, isEmpty);
+  });
+
   test('creates a trimmed persistent segment', () async {
     final segment = await service.create(
       sourceId: 'source-1',
@@ -147,6 +190,9 @@ void main() {
 
 final class _MemorySegmentRepository implements PracticeSegmentRepository {
   final List<PracticeSegment> segments = [];
+
+  @override
+  Stream<List<PracticeSegment>> watchAll() => Stream.value(List.of(segments));
 
   @override
   Future<void> delete(String id) async {

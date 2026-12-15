@@ -1,26 +1,36 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/practice_design/practice_design.dart';
 import '../../domain/practice_segment/practice_segment.dart';
 import '../../domain/practice_source/practice_source.dart';
+import '../../media/adapters/online_video_links.dart';
 import '../library/practice_source_providers.dart';
 import '../plans/practice_plan_providers.dart';
 import '../profile/app_settings_providers.dart';
 import '../segments/practice_segment_providers.dart';
+import 'application/practice_resume.dart';
 import 'bilibili_web_player_screen.dart';
+import 'instagram_preview_screen.dart';
 import 'local_video_player_screen.dart';
+import 'widgets/open_original_source_button.dart';
+import 'youtube_practice_screen.dart';
 
 class PracticePlayerRouteScreen extends ConsumerWidget {
   const PracticePlayerRouteScreen({
     required this.sourceId,
     this.segmentId,
     this.planId,
+    this.openAudio = false,
+    this.resumeBookmark,
     super.key,
   });
 
   final String sourceId;
   final String? segmentId;
   final String? planId;
+  final bool openAudio;
+  final PracticeResumeBookmark? resumeBookmark;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -33,6 +43,11 @@ class PracticePlayerRouteScreen extends ConsumerWidget {
       data: (source) {
         if (source == null) {
           return const _PlayerUnavailableView(message: '这个练习内容不存在或已被删除。');
+        }
+
+        final bookmark = resumeBookmark;
+        if (bookmark != null && bookmark.sourceId == source.id) {
+          return _buildResume(ref, source, bookmark);
         }
 
         final requestedPlanId = planId;
@@ -61,6 +76,50 @@ class PracticePlayerRouteScreen extends ConsumerWidget {
     );
   }
 
+  Widget _buildResume(
+    WidgetRef ref,
+    PracticeSource source,
+    PracticeResumeBookmark bookmark,
+  ) {
+    final segmentId = bookmark.segmentId;
+    final segments = segmentId == null
+        ? const AsyncData<List<PracticeSegment>>([])
+        : ref.watch(practiceSegmentsProvider(source.id));
+    final requestedPlanId = bookmark.planId;
+    final plan = requestedPlanId == null
+        ? null
+        : ref.watch(practicePlanByIdProvider(requestedPlanId));
+    if (segments.isLoading || plan?.isLoading == true) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+
+    final segment = segments.asData?.value
+        .where(
+          (item) =>
+              item.id == segmentId &&
+              item.start == bookmark.loopStart &&
+              item.end == bookmark.loopEnd,
+        )
+        .firstOrNull;
+    final candidate = plan?.asData?.value;
+    final validPlan =
+        candidate != null &&
+            candidate.sourceId == source.id &&
+            candidate.segmentId == bookmark.planSegmentId &&
+            (candidate.segmentId == null ||
+                (bookmark.loopEnabled && candidate.segmentId == segment?.id))
+        ? candidate
+        : null;
+    return PracticePlayerScreen(
+      openAudio: openAudio,
+      source: source,
+      initialSegment: validPlan?.segmentId == null ? null : segment,
+      planId: validPlan?.id,
+      resumeBookmark: bookmark,
+      resumeSegment: segment,
+    );
+  }
+
   Widget _buildPlayer(
     WidgetRef ref,
     PracticeSource source, {
@@ -74,6 +133,7 @@ class PracticePlayerRouteScreen extends ConsumerWidget {
     final requestedSegmentId = usePlanSegment ? planSegmentId : segmentId;
     if (requestedSegmentId == null) {
       return PracticePlayerScreen(
+        openAudio: openAudio,
         source: source,
         planId: effectivePlanId,
         defaultPlaybackSpeed: defaultPlaybackSpeed,
@@ -85,6 +145,7 @@ class PracticePlayerRouteScreen extends ConsumerWidget {
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (_, _) => PracticePlayerScreen(
+        openAudio: openAudio,
         source: source,
         planId: effectivePlanId,
         defaultPlaybackSpeed: defaultPlaybackSpeed,
@@ -94,6 +155,7 @@ class PracticePlayerRouteScreen extends ConsumerWidget {
             .where((segment) => segment.id == requestedSegmentId)
             .firstOrNull;
         return PracticePlayerScreen(
+          openAudio: openAudio,
           source: source,
           initialSegment: initialSegment,
           planId: initialSegment == null ? null : effectivePlanId,
@@ -110,6 +172,9 @@ class PracticePlayerScreen extends StatelessWidget {
     this.initialSegment,
     this.planId,
     this.defaultPlaybackSpeed = 1.0,
+    this.openAudio = false,
+    this.resumeBookmark,
+    this.resumeSegment,
     super.key,
   });
 
@@ -117,16 +182,22 @@ class PracticePlayerScreen extends StatelessWidget {
   final PracticeSegment? initialSegment;
   final String? planId;
   final double defaultPlaybackSpeed;
+  final bool openAudio;
+  final PracticeResumeBookmark? resumeBookmark;
+  final PracticeSegment? resumeSegment;
 
   @override
   Widget build(BuildContext context) {
     if (source.platform == SourcePlatform.local &&
         source.kind == SourceKind.video) {
       return LocalVideoPlayerScreen(
+        openAudio: openAudio,
         source: source,
         initialSegment: initialSegment,
         planId: planId,
         defaultPlaybackSpeed: defaultPlaybackSpeed,
+        resumeBookmark: resumeBookmark,
+        resumeSegment: resumeSegment,
       );
     }
 
@@ -136,16 +207,51 @@ class PracticePlayerScreen extends StatelessWidget {
         initialSegment: initialSegment,
         planId: planId,
         defaultPlaybackSpeed: defaultPlaybackSpeed,
+        resumeBookmark: resumeBookmark,
+        resumeSegment: resumeSegment,
       );
     }
 
-    return Scaffold(
-      appBar: AppBar(title: Text(source.title)),
-      body: const Center(
-        child: Padding(
-          padding: EdgeInsets.all(24),
-          child: Text('这个来源目前使用引用模式，App 内播放器将在对应 Adapter 就绪后开放。'),
-        ),
+    if (source.youtubeId case final videoId?) {
+      return YouTubePracticeScreen(
+        source: source,
+        videoId: videoId,
+        initialSegment: initialSegment,
+        planId: planId,
+        defaultPlaybackSpeed: defaultPlaybackSpeed,
+        resumeBookmark: resumeBookmark,
+        resumeSegment: resumeSegment,
+      );
+    }
+
+    if (source.instagramPreview case final post?) {
+      return InstagramPreviewScreen(source: source, post: post);
+    }
+
+    return PracticePage(
+      scene: PracticeScene.playing,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PracticeHeading(source.title),
+          const SizedBox(height: 24),
+          PracticeSurface(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.link_rounded,
+                  color: PracticeColors.lime,
+                  size: 42,
+                ),
+                const SizedBox(height: 12),
+                const Text('此链接可从原平台查看。', textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                OpenOriginalSourceButton(source: source),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -158,13 +264,17 @@ class _PlayerUnavailableView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('练习播放器')),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(message, textAlign: TextAlign.center),
-        ),
+    return PracticePage(
+      scene: PracticeScene.playing,
+      child: Column(
+        children: [
+          const PracticeHeading('练习播放器'),
+          const SizedBox(height: 24),
+          PracticeSurface(
+            padding: const EdgeInsets.all(24),
+            child: Text(message, textAlign: TextAlign.center),
+          ),
+        ],
       ),
     );
   }

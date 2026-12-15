@@ -92,6 +92,43 @@ void main() {
     expect(executor.scripts.last, contains('seek(8.0)'));
     controller.dispose();
   });
+
+  test('paused and active seeks past B are not counted as loops', () async {
+    final executor = _FakeJavaScriptExecutor();
+    final controller = BilibiliWebPlaybackController(executor);
+    addTearDown(controller.dispose);
+
+    void snapshot(String event, double position, {required bool playing}) {
+      controller.onJavaScriptMessage(
+        jsonEncode({
+          'event': event,
+          'position': position,
+          'duration': 10,
+          'playing': playing,
+        }),
+      );
+    }
+
+    snapshot('ready', 0, playing: false);
+    await controller.activateLoopRange(
+      LoopRange(
+        start: const Duration(seconds: 2),
+        end: const Duration(seconds: 4),
+      ),
+    );
+    await controller.seek(const Duration(seconds: 5));
+    snapshot('timeupdate', 5, playing: false);
+    expect(controller.position, const Duration(seconds: 5));
+    expect(executor.scripts.last, contains('seek(5.0)'));
+    expect(controller.loopController.totalCompletedLoops, 0);
+
+    snapshot('timeupdate', 3, playing: true);
+    snapshot('seeked', 5, playing: true);
+    expect(executor.scripts.last, contains('seek(5.0)'));
+    snapshot('timeupdate', 5.1, playing: true);
+    expect(executor.scripts.last, contains('seek(2.0)'));
+    expect(controller.loopController.totalCompletedLoops, 0);
+  });
 }
 
 class _FakeJavaScriptExecutor implements JavaScriptExecutor {

@@ -20,6 +20,27 @@ final practiceRecordingRepositoryProvider =
       return DriftPracticeRecordingRepository(ref.watch(databaseProvider));
     });
 
+final practiceRecordingDraftRepositoryProvider =
+    Provider<PracticeRecordingDraftRepository>((ref) {
+      return DriftPracticeRecordingRepository(ref.watch(databaseProvider));
+    });
+
+final practiceRecordingDraftForSourceProvider = StreamProvider.autoDispose
+    .family<PracticeRecording?, String>((ref, sourceId) {
+      return ref
+          .watch(practiceRecordingDraftRepositoryProvider)
+          .watchLatestDraft(sourceId);
+    });
+
+// Two plans can target the same song. The newer draft of one should
+// neither hide nor replace a take that belongs to the other.
+final practiceRecordingDraftForPlanProvider = StreamProvider.autoDispose
+    .family<PracticeRecording?, ({String sourceId, String planId})>((ref, key) {
+      return ref
+          .watch(practiceRecordingDraftRepositoryProvider)
+          .watchLatestDraft(key.sourceId, planId: key.planId);
+    });
+
 final practiceRecordingsProvider = StreamProvider<List<PracticeRecording>>((
   ref,
 ) {

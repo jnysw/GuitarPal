@@ -56,7 +56,7 @@ void main() {
     expect(find.text('第一次副歌'), findsOneWidget);
     expect(find.text('第二次副歌'), findsOneWidget);
     expect(find.text('副歌'), findsNWidgets(2));
-    expect(find.text('0:10–0:20'), findsNWidgets(2));
+    expect(find.text('00:10 – 00:20'), findsNWidgets(2));
 
     await tester.tap(find.byKey(const ValueKey('play_recording_take-1')));
     await tester.pump();
@@ -100,7 +100,8 @@ void main() {
       repository.items.singleWhere((item) => item.id == 'take-1').kind,
       PracticeRecordingKind.planOutcome,
     );
-    expect(find.text('稳定后的副歌'), findsNothing);
+    expect(find.text('稳定后的副歌'), findsOneWidget);
+    expect(find.text('计划成果'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('recording_menu_take-2')));
     await tester.pumpAndSettle();

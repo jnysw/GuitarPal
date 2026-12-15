@@ -55,7 +55,7 @@ void main() {
 
     final export = service.build(source: source, segments: segments);
 
-    expect(export.subject, '交替拨弦 练习 · GuitarPal 练习笔记');
+    expect(export.subject, '交替拨弦 练习 · MelPal 练习笔记');
     expect(export.markdown, startsWith('# 交替拨弦 练习'));
     expect(export.markdown, contains('- 来源：B站'));
     expect(
@@ -71,7 +71,7 @@ void main() {
       export.markdown.indexOf('### 第一段'),
       lessThan(export.markdown.indexOf('### 第二段')),
     );
-    expect(export.markdown, endsWith('由 GuitarPal 导出'));
+    expect(export.markdown, endsWith('由 MelPal 导出'));
   });
 
   test('detects notes and does not expose local file paths', () {

@@ -1,8 +1,11 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../domain/practice_segment/practice_segment.dart';
 import '../../segments/presentation/practice_segment_progress_slider.dart';
 import '../widgets/playback_volume_control.dart';
+import 'fullscreen_practice_actions.dart';
 
 /// Compact transport controls shown over a local video in fullscreen mode.
 class FullscreenLocalVideoControls extends StatelessWidget {
@@ -17,6 +20,7 @@ class FullscreenLocalVideoControls extends StatelessWidget {
     required this.onPlayPause,
     required this.onSeekBackward,
     required this.onSeekForward,
+    this.practiceActions,
     this.onSegmentTap,
     this.volume = 1,
     this.volumeEnabled,
@@ -42,6 +46,7 @@ class FullscreenLocalVideoControls extends StatelessWidget {
   final VoidCallback onPlayPause;
   final VoidCallback onSeekBackward;
   final VoidCallback onSeekForward;
+  final FullscreenPracticeActions? practiceActions;
   final ValueChanged<PracticeSegment>? onSegmentTap;
   final double volume;
   final bool? volumeEnabled;
@@ -62,13 +67,16 @@ class FullscreenLocalVideoControls extends StatelessWidget {
       data: overlayTheme,
       child: Center(
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 920),
+          constraints: BoxConstraints(
+            maxWidth: 920,
+            maxHeight: math.max(0.0, MediaQuery.sizeOf(context).height - 64),
+          ),
           child: Material(
             key: containerKey,
             color: Colors.black.withValues(alpha: 0.72),
             borderRadius: BorderRadius.circular(18),
             clipBehavior: Clip.antiAlias,
-            child: Padding(
+            child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -77,6 +85,7 @@ class FullscreenLocalVideoControls extends StatelessWidget {
                     duration: duration,
                     position: position,
                     segments: segments,
+                    activeLoop: practiceActions?.loop,
                     enabled: enabled,
                     sliderKey: progressKey,
                     semanticLabel: '全屏播放进度',
@@ -105,8 +114,9 @@ class FullscreenLocalVideoControls extends StatelessWidget {
                       ],
                     ),
                   ),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       IconButton(
                         tooltip: '后退 5 秒',
@@ -114,7 +124,6 @@ class FullscreenLocalVideoControls extends StatelessWidget {
                         onPressed: enabled ? onSeekBackward : null,
                         icon: const Icon(Icons.replay_5_rounded),
                       ),
-                      const SizedBox(width: 8),
                       IconButton(
                         key: playPauseKey,
                         tooltip: isPlaying ? '暂停' : '播放',
@@ -127,13 +136,13 @@ class FullscreenLocalVideoControls extends StatelessWidget {
                           size: 38,
                         ),
                       ),
-                      const SizedBox(width: 8),
                       IconButton(
                         tooltip: '前进 5 秒',
                         color: Colors.white,
                         onPressed: enabled ? onSeekForward : null,
                         icon: const Icon(Icons.forward_5_rounded),
                       ),
+                      ?practiceActions,
                     ],
                   ),
                   PlaybackVolumeControl(
