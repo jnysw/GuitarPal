@@ -17,6 +17,7 @@ import 'package:guitar_pal/features/player/practice_resume_providers.dart';
 import 'package:guitar_pal/features/player/widgets/practice_workspace.dart';
 import 'package:guitar_pal/media/playback/loop_controller.dart';
 
+import 'support/practice_screen_capture.dart';
 import 'support/video_analysis_fixture.dart';
 
 void main() {
@@ -66,12 +67,21 @@ void main() {
           tester,
           () => first.isReady && first.duration.inSeconds > 4,
         );
+        await tester.pump(const Duration(milliseconds: 350));
+        await capturePracticeScreen(tester, 'studio-welcome');
+        expect(first.isPlaying, isFalse);
+        expect(first.position, Duration.zero);
+        expect(store.bookmark, isNull);
+        expect(await database.select(database.practiceSessions).get(), isEmpty);
         final range = LoopRange(
           start: const Duration(milliseconds: 500),
           end: const Duration(seconds: 4),
         );
         await first.activateLoopRange(range);
         await first.setSpeed(1.25);
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(first.isPlaying, isFalse);
+        expect(first.loopController.totalCompletedLoops, 0);
         await first.seek(const Duration(seconds: 2));
         await first.play();
         await _waitFor(

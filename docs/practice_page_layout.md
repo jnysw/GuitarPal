@@ -4,7 +4,7 @@
 
 ## 竖屏
 
-上半区显示教学视频、当前和下一个和弦、滚动和弦带。收起视频后，已分析的曲目改用双指法视图。没有分析结果时显示扒和弦入口。播放器底部固定进度、前后 5 秒、播放键、音量和倍速。键盘出现且高度不足时，先为输入区留出空间，收起键盘后恢复播放条。
+上半区显示教学视频、当前和下一个和弦、滚动和弦带。安卓端打开本地视频时尝试显示首帧，等用户点播放才出声。已有暂存位置或片段时优先定位到该处。收起视频后，已分析的曲目改用双指法视图。没有分析结果时显示扒和弦入口。播放器底部固定进度、前后 5 秒、播放键、音量和倍速。键盘出现且高度不足时，先为输入区留出空间，收起键盘后恢复播放条。
 
 | 工具 | 使用方式 |
 | --- | --- |
@@ -24,6 +24,7 @@
 ## 验证入口
 
 - `integration_test/local_video_analysis_workspace_test.dart` 覆盖和弦时间线、校准、回听、音量、倍速、片段笔记和横竖屏切换。
-- `integration_test/local_video_surface_test.dart` 通过 Android PixelCopy 检查实际渲染帧。测试在收起预览时定位到第 5 秒，再展开并退回第 3 秒。两次都在暂停状态下核对画面与播放位置。
+- `integration_test/practice_resume_test.dart` 验证打开视频不会自动开始练习、暂停选速不会触发循环、首页和练习库能恢复暂停位置与倍速。
+- `integration_test/local_video_surface_test.dart` 使用原生播放位置检查暂停选择的 0.5 倍速，并通过 Android PixelCopy 检查实际渲染帧。测试在收起预览时定位到第 5 秒，再展开并退回第 3 秒。两次都在暂停状态下核对画面与播放位置。
 - `integration_test/video_mix_restore_test.dart` 覆盖离线恢复、轨道调节和录音前后的音源切换。
 - `test/features/player/widgets/practice_workspace_test.dart` 覆盖短屏、键盘和大字号下的交互。

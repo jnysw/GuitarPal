@@ -91,7 +91,6 @@ void main() {
         ),
       );
       await channel.invokeMethod<void>('setVolume', {'volume': 0.37});
-      await channel.invokeMethod<void>('play');
 
       final snapshot = await _waitForSnapshot(
         tester,
@@ -119,15 +118,31 @@ void main() {
       );
       expect(snapshot['error'], anyOf(isNull, ''));
       expect((snapshot['volume'] as num).toDouble(), closeTo(0.37, 0.001));
-      // TextureView may emit its first update for a newly attached surface
-      // before MediaPlayer's first decoded frame reaches the compositor.
-      await _waitForSnapshot(
+      expect(snapshot['playing'], isFalse);
+      expect(snapshot['positionMilliseconds'], 0);
+      await channel.invokeMethod<void>('setSpeed', {'speed': .5});
+      await tester.pump(const Duration(milliseconds: 400));
+      final paused = await channel.invokeMapMethod<String, Object?>('snapshot');
+      expect(paused!['playing'], isFalse);
+      expect(paused['positionMilliseconds'], 0);
+      await channel.invokeMethod<void>('play');
+      final started = await _waitForSnapshot(
         tester,
         channel,
         (state) =>
             state['playing'] == true &&
             (state['positionMilliseconds'] as num? ?? 0) > 250,
       );
+      // Measure the native media clock after decoder startup. The requested
+      // speed in the snapshot alone can't tell whether it was applied.
+      final elapsed = Stopwatch()..start();
+      await tester.pump(const Duration(milliseconds: 1300));
+      final later = await channel.invokeMapMethod<String, Object?>('snapshot');
+      elapsed.stop();
+      final advanced =
+          (later!['positionMilliseconds'] as num) -
+          (started['positionMilliseconds'] as num);
+      expect(advanced / elapsed.elapsedMilliseconds, closeTo(.5, .22));
       await channel.invokeMethod<void>('pause');
 
       await channel.invokeMethod<void>('setVolume', {'volume': 0.0});

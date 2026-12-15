@@ -745,9 +745,9 @@ class PracticeVideoCue extends StatelessWidget {
                       begin: Alignment.topLeft,
                       end: Alignment.bottomRight,
                       colors: [
-                        Color(0xba28243f),
-                        Color(0x451b192e),
-                        Color(0xba151324),
+                        Color(0x8228243f),
+                        Color(0x261b192e),
+                        Color(0x82151324),
                       ],
                     ),
                     borderRadius: BorderRadius.all(Radius.circular(26)),
@@ -766,41 +766,59 @@ class PracticeVideoCue extends StatelessWidget {
                         child: Center(
                           child: FittedBox(
                             fit: BoxFit.scaleDown,
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const CircleAvatar(
-                                  key: Key('practice_start_video'),
-                                  backgroundColor: Color(0x55232236),
-                                  radius: 25,
-                                  child: Icon(
-                                    Icons.play_circle_outline_rounded,
-                                    size: 46,
-                                    color: PracticeColors.lime,
-                                  ),
+                            child: DecoratedBox(
+                              key: const Key('practice_start_video'),
+                              decoration: BoxDecoration(
+                                color: const Color(0xd8111016),
+                                borderRadius: BorderRadius.circular(32),
+                                border: Border.all(
+                                  color: PracticeColors.outline,
                                 ),
-                                if (roomy) ...[
-                                  const SizedBox(height: 9),
-                                  Text('轻点播放', style: practiceText(14)),
-                                  if (segmentTitle != null) ...[
-                                    const SizedBox(height: 8),
-                                    ConstrainedBox(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 230,
-                                      ),
-                                      child: Text(
-                                        segmentTitle!,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: practiceText(
-                                          13,
-                                          color: PracticeColors.lime,
-                                        ),
-                                      ),
+                              ),
+                              child: Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  8,
+                                  8,
+                                  roomy ? 18 : 8,
+                                  8,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.play_circle_fill_rounded,
+                                      size: 36,
+                                      color: PracticeColors.lime,
                                     ),
+                                    if (roomy) ...[
+                                      const SizedBox(width: 8),
+                                      Column(
+                                        mainAxisSize: MainAxisSize.min,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text('轻点播放', style: practiceText(14)),
+                                          if (segmentTitle != null)
+                                            ConstrainedBox(
+                                              constraints: const BoxConstraints(
+                                                maxWidth: 180,
+                                              ),
+                                              child: Text(
+                                                segmentTitle!,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: practiceText(
+                                                  13,
+                                                  color: PracticeColors.lime,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
                                   ],
-                                ],
-                              ],
+                                ),
+                              ),
                             ),
                           ),
                         ),

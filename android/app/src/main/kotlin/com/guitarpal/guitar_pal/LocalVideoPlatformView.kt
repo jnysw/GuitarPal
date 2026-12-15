@@ -46,12 +46,12 @@ class LocalVideoPlatformView(
     private var pendingPlay = false
     private var pendingSeekMilliseconds: Int? = null
     private var speed = 1.0f
+    private var appliedSpeed = 1.0f
     private var volume = 1.0f
     private var appliedVideoVolume = 1.0f
     private var videoWidth = 0
     private var videoHeight = 0
     private var hasRenderedFrame = false
-    private var redrawAfterSeek = false
     private var playerError: String? = null
     private var stems: StemMixEngine? = null
     private var stemGains = mapOf<String, Double>()
@@ -157,10 +157,9 @@ class LocalVideoPlatformView(
         if (isDisposed) return
         // TextureView latches the new buffer during drawing. A paused decoder
         // won't produce the next frame that normally refreshes Flutter's layer.
-        if (redrawAfterSeek) {
-            redrawAfterSeek = false
-            container.postInvalidateOnAnimation()
-        }
+        // The surface may deliver an empty buffer before the actual frame.
+        // Redraw once per new texture while paused, never on a timer.
+        if (!pendingPlay) container.postInvalidateOnAnimation()
         if (!hasRenderedFrame) {
             hasRenderedFrame = true
             emitState()
@@ -293,7 +292,9 @@ class LocalVideoPlatformView(
                 }
                 speed = requested.coerceIn(MIN_SPEED, MAX_SPEED)
                 mediaPlayer?.let { player ->
-                    if (isPrepared) applySpeed(player, speed)
+                    // Nonzero PlaybackParams can start a paused MediaPlayer.
+                    // Keep the chosen speed for the next explicit play action.
+                    if (safeIsPlaying()) applySpeed(player, speed)
                 }
                 try { configureStems() } catch (_: Throwable) { pauseAll(); playerError = "当前设备无法同步该倍速" }
                 emitState()
@@ -361,6 +362,7 @@ class LocalVideoPlatformView(
         playerError = null
         val player = MediaPlayer()
         mediaPlayer = player
+        appliedSpeed = 1.0f
         try {
             player.setSurface(outputSurface)
             player.setDataSource(file.absolutePath)
@@ -372,9 +374,18 @@ class LocalVideoPlatformView(
                 videoWidth = preparedPlayer.videoWidth
                 videoHeight = preparedPlayer.videoHeight
                 updateTextureLayout()
-                applySpeed(preparedPlayer, speed)
                 applyVolume(preparedPlayer, if (stemsActive) 0f else volume)
-                restorePositionOnAttachedSurface()
+                if (pendingSeekMilliseconds != null) {
+                    restorePositionOnAttachedSurface()
+                } else if (!pendingPlay && videoWidth > 0 && videoHeight > 0) {
+                    // Ask the decoder for the first picture without starting audio.
+                    // An unseekable source can still play when the user taps it.
+                    try {
+                        seekPicture(0)
+                    } catch (_: IllegalStateException) {
+                        // Leave the play control available without a poster.
+                    }
+                }
                 if (pendingPlay) startPlayer()
                 emitState()
             }
@@ -461,16 +472,17 @@ class LocalVideoPlatformView(
             routeStems(effectivePosition().toLong(), true)
             player.start()
             playerError = null
+            applySpeed(player, speed)
         } catch (_: Throwable) {
             playerError = "播放视频失败"
         }
     }
 
     private fun applySpeed(player: MediaPlayer, value: Float) {
+        if (value == appliedSpeed) return
         try {
-            val wasPlaying = safeIsPlaying()
             player.playbackParams = player.playbackParams.setSpeed(value)
-            if (!wasPlaying) player.pause()
+            appliedSpeed = value
             playerError = null
         } catch (_: Throwable) {
             playerError = "当前设备无法设置该倍速"
@@ -577,7 +589,6 @@ class LocalVideoPlatformView(
     }
     private fun seekPicture(position: Int) {
         if (!isPrepared) { pendingSeekMilliseconds = position; return }
-        redrawAfterSeek = !safeIsPlaying()
         if (Build.VERSION.SDK_INT >= 26) {
             mediaPlayer?.seekTo(position.toLong(), MediaPlayer.SEEK_CLOSEST)
         } else {
