@@ -8,15 +8,17 @@ class OpenOriginalSourceButton extends ConsumerWidget {
   const OpenOriginalSourceButton({
     required this.source,
     this.label = '打开原内容',
+    this.compact = false,
     super.key,
   });
 
   final PracticeSource source;
   final String label;
+  final bool compact;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) => OutlinedButton.icon(
-    onPressed: () async {
+  Widget build(BuildContext context, WidgetRef ref) {
+    Future<void> open() async {
       try {
         if (await ref.read(sourceLauncherProvider).open(source)) return;
       } on Object {
@@ -26,8 +28,11 @@ class OpenOriginalSourceButton extends ConsumerWidget {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('暂时无法打开原内容')));
       }
-    },
-    icon: const Icon(Icons.open_in_new_rounded),
-    label: Text(label),
-  );
+    }
+
+    const icon = Icon(Icons.open_in_new_rounded, size: 20);
+    return compact
+        ? IconButton(onPressed: open, tooltip: label, icon: icon)
+        : OutlinedButton.icon(onPressed: open, icon: icon, label: Text(label));
+  }
 }

@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../app/practice_design/practice_design.dart';
+import '../library/data/song_collections.dart';
+import '../library/presentation/song_collection_picker.dart';
+import '../create/create_practice_screen.dart';
 import '../../domain/practice_source/practice_source.dart';
 import '../library/presentation/source_artwork.dart';
 import '../library/practice_source_providers.dart';
@@ -22,6 +26,7 @@ class InboxScreen extends ConsumerStatefulWidget {
 
 class _InboxScreenState extends ConsumerState<InboxScreen> {
   late SharedItem _item = widget.item;
+  SongFolder? _folder;
   String? _editedTitle;
   bool _isSaving = false;
   bool _saveCopy = false;
@@ -60,6 +65,18 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
           );
       if (!mounted || !identical(_item, item)) return;
       final source = result.source;
+      final folder = _folder;
+      var organized = true;
+      if (folder != null) {
+        try {
+          await ref.read(songCollectionStoreProvider).add(folder.id, [
+            source.id,
+          ]);
+        } on Object {
+          organized = false;
+        }
+        if (!mounted || !identical(_item, item)) return;
+      }
       ref.invalidate(practiceSourcesProvider);
       ref.invalidate(practiceSourceByIdProvider(source.id));
       ScaffoldMessenger.of(context)
@@ -67,7 +84,11 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
         ..showSnackBar(
           SnackBar(
             content: Text(
-              result.created ? '已保存：${source.title}' : '已在练习库：${source.title}',
+              !organized
+                  ? '曲目已保存，加入曲集失败，可在曲目详情中重试。'
+                  : result.created
+                  ? '已保存：${source.title}'
+                  : '已在练习库：${source.title}',
             ),
           ),
         );
@@ -148,32 +169,40 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
   @override
   Widget build(BuildContext context) {
     final uri = _item.detectedUri;
-    return Scaffold(
-      appBar: AppBar(title: const Text('添加到 GuitarPal')),
-      body: SafeArea(
-        child: uri == null
-            ? _ResolveErrorView(
-                message: '分享内容中没有可识别的 URL',
-                onEdit: _editLink,
-                onCancel: _cancel,
-              )
-            : ref
-                  .watch(resolvedSourceProvider(uri))
-                  .when(
-                    skipLoadingOnRefresh: false,
-                    loading: () =>
-                        const Center(child: CircularProgressIndicator()),
-                    error: (error, _) => _ResolveErrorView(
-                      message: error is FormatException
-                          ? error.message
-                          : '暂时无法识别该来源，你可以稍后重试。',
-                      onRetry: () =>
-                          ref.invalidate(resolvedSourceProvider(uri)),
+    return PopScope(
+      canPop: !_isSaving,
+      child: Theme(
+        data: PracticeColors.theme(context),
+        child: Scaffold(
+          body: PracticeBackdrop(
+            PracticeScene.linkImport,
+            child: SizedBox.expand(
+              child: uri == null
+                  ? _ResolveErrorView(
+                      message: '分享内容中没有可识别的 URL',
                       onEdit: _editLink,
                       onCancel: _cancel,
-                    ),
-                    data: _reviewSource,
-                  ),
+                    )
+                  : ref
+                        .watch(resolvedSourceProvider(uri))
+                        .when(
+                          skipLoadingOnRefresh: false,
+                          loading: () =>
+                              const Center(child: CircularProgressIndicator()),
+                          error: (error, _) => _ResolveErrorView(
+                            message: error is FormatException
+                                ? error.message
+                                : '暂时无法识别该来源，你可以稍后重试。',
+                            onRetry: () =>
+                                ref.invalidate(resolvedSourceProvider(uri)),
+                            onEdit: _editLink,
+                            onCancel: _cancel,
+                          ),
+                          data: _reviewSource,
+                        ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -212,6 +241,8 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
             return _ConfirmationView(
               key: ValueKey(_item.id),
               source: resolved,
+              folder: _folder,
+              onFolder: (newFolder) => setState(() => _folder = newFolder),
               isSaving: _isSaving,
               returnToPlan: widget.returnToPlan,
               isCopy: _saveCopy && existing != null,
@@ -236,6 +267,8 @@ class _InboxScreenState extends ConsumerState<InboxScreen> {
 class _ConfirmationView extends StatelessWidget {
   const _ConfirmationView({
     required this.source,
+    required this.folder,
+    required this.onFolder,
     required this.isSaving,
     required this.returnToPlan,
     required this.isCopy,
@@ -249,6 +282,8 @@ class _ConfirmationView extends StatelessWidget {
   });
 
   final ResolvedSource source;
+  final SongFolder? folder;
+  final ValueChanged<SongFolder?> onFolder;
   final bool isSaving;
   final bool returnToPlan;
   final bool isCopy;
@@ -261,178 +296,176 @@ class _ConfirmationView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 32),
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    final inline =
+        source.capabilities.canPlayInline && source.externalId != null;
+    return PracticePage(
+      scene: PracticeScene.linkImport,
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!isSaving) localImportLink(context, returnToPlan),
+          const SizedBox(height: 12),
+          Row(
             children: [
-              if (source.thumbnailUri != null)
-                AspectRatio(
-                  key: const Key('shared_source_artwork'),
-                  aspectRatio: 16 / 9,
-                  child: SourceArtwork(
-                    platform: source.platform,
-                    thumbnailUri: source.thumbnailUri,
-                    borderRadius: 18,
-                  ),
-                )
-              else
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: SizedBox.square(
-                    dimension: 72,
-                    child: SourceArtwork(
-                      platform: source.platform,
-                      borderRadius: 22,
-                    ),
-                  ),
-                ),
-              const SizedBox(height: 24),
-              Text(
-                _platformLabel(source.platform, source.canonicalUri),
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                  color: colors.primary,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              const SizedBox(height: 8),
-              TextFormField(
-                key: const Key('shared_source_title'),
-                initialValue: source.title,
-                onChanged: onTitleChanged,
-                maxLength: 300,
-                decoration: const InputDecoration(
-                  labelText: '练习名称',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              SelectableText(
-                source.canonicalUri.toString(),
-                style: Theme.of(context).textTheme.bodyMedium
-                    ?.copyWith(color: colors.onSurfaceVariant),
-              ),
-              const SizedBox(height: 24),
-              Text('当前能力', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 12),
-              _CapabilityRow(
-                available: source.capabilities.canOpen,
-                label: '可打开原内容',
-              ),
-              _CapabilityRow(
-                available: source.capabilities.canPlayInline,
-                label: source.capabilities.canLoop ? 'App 内播放' : 'App 内预览',
-              ),
-              _CapabilityRow(
-                available: source.capabilities.canLoop,
-                label: 'A-B Loop',
-              ),
-              if (source.externalId case final externalId?) ...[
-                const SizedBox(height: 12),
-                Text(
-                  '内容 ID：$externalId',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-              if (saveError case final error?) ...[
-                const SizedBox(height: 16),
-                Text(error, style: TextStyle(color: colors.error)),
-              ],
-              const SizedBox(height: 28),
-              if (returnToPlan)
-                FilledButton.icon(
+              Expanded(
+                child: PracticePill(
+                  isSaving
+                      ? '保存中…'
+                      : returnToPlan
+                      ? (isCopy ? '另存并加入计划' : '保存并加入计划')
+                      : (isCopy ? '另存到练习库' : '确认导入'),
+                  isSaving ? null : onSave,
                   key: const Key('save_shared_source'),
-                  onPressed: isSaving ? null : onSave,
-                  icon: isSaving
-                      ? const SizedBox.square(
-                          dimension: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.add_task_rounded),
-                  label: Text(isCopy ? '另存并加入计划' : '保存并加入计划'),
-                )
-              else
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton(
-                        key: const Key('save_shared_source'),
-                        onPressed: isSaving ? null : onSave,
-                        child: isSaving
-                            ? const SizedBox.square(
-                                dimension: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : Text(isCopy ? '另存到练习库' : '保存到练习库'),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: FilledButton(
-                        key: const Key('start_shared_source'),
-                        onPressed:
-                            isSaving ||
-                                !source.capabilities.canPlayInline ||
-                                source.externalId == null
-                            ? null
-                            : onStart,
-                        child: Text(
-                          '${isCopy ? '另存' : '保存'}并${source.capabilities.canLoop ? '开始' : '预览'}',
-                        ),
-                      ),
-                    ),
-                  ],
+                  height: 52,
+                  fontSize: 16,
+                  arrow: true,
+                  color: const Color(0xf224292b),
                 ),
-              Wrap(
-                alignment: WrapAlignment.center,
-                children: [
-                  TextButton(
-                    onPressed: isSaving ? null : onEdit,
-                    child: const Text('更换链接'),
-                  ),
-                  TextButton(
-                    onPressed: isSaving ? null : onCancel,
-                    child: Text(isCopy ? '返回已有练习' : '取消'),
-                  ),
-                ],
               ),
+              if (inline && !returnToPlan) ...[
+                const SizedBox(width: 8),
+                PracticePill(
+                  source.capabilities.canLoop ? '导入并练习' : '导入并预览',
+                  isSaving ? null : onStart,
+                  key: const Key('start_shared_source'),
+                  height: 52,
+                  color: PracticeColors.violet,
+                ),
+              ],
             ],
           ),
-        ),
+        ],
       ),
-    );
-  }
-}
-
-class _CapabilityRow extends StatelessWidget {
-  const _CapabilityRow({required this.available, required this.label});
-
-  final bool available;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Icon(
-            available
-                ? Icons.check_circle_rounded
-                : Icons.remove_circle_outline,
-            size: 20,
-            color: available
-                ? Theme.of(context).colorScheme.primary
-                : Theme.of(context).colorScheme.outline,
+          PracticeHeading('导入曲目', onBack: isSaving ? () {} : onCancel),
+          const SizedBox(height: 28),
+          Text('视频链接', style: practiceText(18, weight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          PracticeSurface(
+            onTap: isSaving ? null : onEdit,
+            radius: 26,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: SizedBox(
+              height: 46,
+              child: Row(
+                children: [
+                  const Icon(Icons.link_rounded, size: 22),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      source.canonicalUri.toString(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Icon(Icons.edit_outlined, size: 18),
+                ],
+              ),
+            ),
           ),
-          const SizedBox(width: 10),
-          Text(available ? label : '$label（当前不可用）'),
+          const SizedBox(height: 16),
+          PracticeSurface(
+            radius: 32,
+            color: const Color(0x801b1f28),
+            borderColor: Colors.transparent,
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(
+                  height: 140,
+                  child: source.thumbnailUri == null
+                      ? const PracticeSurface(
+                          gradient: PracticeColors.cardGradient,
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(horizontal: 28),
+                            child: Center(child: SongMotif(height: 42)),
+                          ),
+                        )
+                      : SourceArtwork(
+                          key: const Key('shared_source_artwork'),
+                          platform: source.platform,
+                          thumbnailUri: source.thumbnailUri,
+                          borderRadius: 24,
+                        ),
+                ),
+                const SizedBox(height: 6),
+                TextFormField(
+                  key: const Key('shared_source_title'),
+                  initialValue: source.title,
+                  enabled: !isSaving,
+                  onChanged: onTitleChanged,
+                  maxLength: 300,
+                  style: practiceText(20, weight: FontWeight.w700),
+                  decoration: const InputDecoration(
+                    hintText: '练习名称',
+                    counterText: '',
+                    filled: false,
+                    border: InputBorder.none,
+                    suffixIcon: Icon(Icons.edit_outlined, size: 18),
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 12,
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  child: Text(
+                    '${_platformLabel(source.platform, source.canonicalUri)} · 扒谱与分轨仅支持本地视频',
+                    style: practiceText(12, color: PracticeColors.subtle),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          Text('保存到', style: practiceText(18, weight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          SongDestinationField(
+            value: folder,
+            onChanged: isSaving ? null : onFolder,
+          ),
+          const SizedBox(height: 10),
+          PracticeSurface(
+            radius: 18,
+            color: const Color(0x991b1f28),
+            borderColor: Colors.transparent,
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            child: Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                Text(
+                  source.capabilities.canLoop
+                      ? 'App 内播放 · A-B Loop'
+                      : source.capabilities.canPlayInline
+                      ? 'App 内预览'
+                      : '打开原内容',
+                  style: practiceText(12),
+                ),
+                if (source.externalId case final id?)
+                  Text(
+                    '内容 ID：$id',
+                    style: practiceText(12, color: PracticeColors.subtle),
+                  ),
+              ],
+            ),
+          ),
+          if (saveError != null)
+            Text(
+              saveError!,
+              style: practiceText(14, color: const Color(0xffffdada)),
+            ),
+          if (isCopy)
+            TextButton(
+              onPressed: isSaving ? null : onCancel,
+              child: const Text('返回已有练习'),
+            ),
         ],
       ),
     );

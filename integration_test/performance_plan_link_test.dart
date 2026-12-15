@@ -7,6 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
+
+import 'support/practice_screen_capture.dart';
+
 import 'package:guitar_pal/core/database/app_database.dart' as db;
 import 'package:guitar_pal/core/database/database_providers.dart';
 import 'package:guitar_pal/core/platform/practice_audio_recorder.dart';
@@ -113,7 +116,10 @@ void main() {
                 PerformanceTakeStore(() async => root),
               ),
             ],
-            child: MaterialApp.router(routerConfig: router),
+            child: MaterialApp.router(
+              routerConfig: router,
+              debugShowCheckedModeBanner: false,
+            ),
           ),
         );
         await tester.pumpAndSettle();
@@ -141,6 +147,7 @@ void main() {
         );
         expect((await audio.playbackSnapshot()).isPlaying, isFalse);
         await _tap(tester, const ValueKey('performance_link_plan_whole-plan'));
+        await capturePracticeScreen(tester, 'stage-link');
         await _tap(tester, const Key('performance_link_save'));
         await _until(tester, () => find.text('演奏回听').evaluate().isNotEmpty);
         await tester.scrollUntilVisible(

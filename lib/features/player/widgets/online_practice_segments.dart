@@ -23,12 +23,80 @@ class OnlinePracticeSegments extends ConsumerWidget {
   final Future<void> Function()? onBeforeEdit;
   final Future<void> Function(PracticeSegment)? onActivate;
 
-  Future<void> _edit(
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final editor = OnlineSegmentEditor(
+      source: source,
+      initialValue: initialValue,
+      duration: duration,
+      onBeforeEdit: onBeforeEdit,
+      onActivate: onActivate,
+    );
+    final segments = ref.watch(practiceSegmentsProvider(source.id));
+    final title = Theme.of(context).textTheme.titleMedium;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('练习片段', style: title)),
+            TextButton.icon(
+              key: const Key('online_create_segment'),
+              onPressed: () => editor.edit(context, ref),
+              icon: const Icon(Icons.bookmark_add_outlined),
+              label: Text(initialValue == null ? '新建片段' : '保存当前区间'),
+            ),
+          ],
+        ),
+        segments.when(
+          loading: () => const LinearProgressIndicator(),
+          error: (_, _) => const Text('暂时无法读取练习片段'),
+          data: (items) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (items.isEmpty) const Text('还没有保存的片段'),
+              for (final segment in items)
+                PracticeSegmentCard(
+                  segment: segment,
+                  onOpen: onActivate == null
+                      ? null
+                      : () => onActivate!(segment),
+                  onEdit: () => editor.edit(context, ref, segment),
+                  onDelete: () => editor.delete(context, ref, segment),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class OnlineSegmentEditor {
+  const OnlineSegmentEditor({
+    required this.source,
+    this.initialValue,
+    this.duration,
+    this.onBeforeEdit,
+    this.onActivate,
+  });
+  final PracticeSource source;
+  final PracticeSegmentEditorResult? initialValue;
+  final Duration? duration;
+  final Future<void> Function()? onBeforeEdit;
+  final Future<void> Function(PracticeSegment)? onActivate;
+
+  Future<void> edit(
     BuildContext context,
     WidgetRef ref, [
     PracticeSegment? segment,
   ]) async {
-    await onBeforeEdit?.call();
+    try {
+      await onBeforeEdit?.call();
+    } on Object {
+      if (context.mounted) _message(context, '无法暂停播放器，请重试');
+      return;
+    }
     if (!context.mounted) return;
     final value = await showPracticeSegmentEditorSheet(
       context: context,
@@ -80,7 +148,7 @@ class OnlinePracticeSegments extends ConsumerWidget {
     }
   }
 
-  Future<void> _delete(
+  Future<void> delete(
     BuildContext context,
     WidgetRef ref,
     PracticeSegment segment,
@@ -112,45 +180,4 @@ class OnlinePracticeSegments extends ConsumerWidget {
 
   void _message(BuildContext context, String text) =>
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final segments = ref.watch(practiceSegmentsProvider(source.id));
-    final title = Theme.of(context).textTheme.titleMedium;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(child: Text('练习片段', style: title)),
-            TextButton.icon(
-              key: const Key('online_create_segment'),
-              onPressed: () => _edit(context, ref),
-              icon: const Icon(Icons.bookmark_add_outlined),
-              label: Text(initialValue == null ? '新建片段' : '保存当前区间'),
-            ),
-          ],
-        ),
-        segments.when(
-          loading: () => const LinearProgressIndicator(),
-          error: (_, _) => const Text('暂时无法读取练习片段'),
-          data: (items) => Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (items.isEmpty) const Text('还没有保存的片段'),
-              for (final segment in items)
-                PracticeSegmentCard(
-                  segment: segment,
-                  onOpen: onActivate == null
-                      ? null
-                      : () => onActivate!(segment),
-                  onEdit: () => _edit(context, ref, segment),
-                  onDelete: () => _delete(context, ref, segment),
-                ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
 }

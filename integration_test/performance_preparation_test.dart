@@ -8,6 +8,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
+
+import 'support/practice_screen_capture.dart';
+
 import 'package:guitar_pal/core/database/app_database.dart';
 import 'package:guitar_pal/core/database/database_providers.dart';
 import 'package:guitar_pal/domain/practice_source/practice_source.dart'
@@ -236,7 +239,10 @@ void main() {
               databaseProvider.overrideWithValue(database),
               algorithmStemStoreProvider.overrideWithValue(store),
             ],
-            child: MaterialApp.router(routerConfig: router),
+            child: MaterialApp.router(
+              routerConfig: router,
+              debugShowCheckedModeBanner: false,
+            ),
           ),
         );
         await _until(
@@ -276,6 +282,7 @@ void main() {
         final before =
             (await database.select(database.practiceSessions).get()).single;
         expect(before.activeDurationMilliseconds, greaterThan(500));
+        await capturePracticeScreen(tester, 'stage-prepare');
         await tester.tap(find.byKey(const Key('performance_prepare')));
         await _until(
           tester,
@@ -284,6 +291,7 @@ void main() {
               .evaluate()
               .isNotEmpty,
         );
+        await capturePracticeScreen(tester, 'stage-ready');
         final snapshot = await player.snapshot();
         expect(snapshot['isLoaded'], isTrue);
         expect(snapshot['isPlaying'], isFalse);
@@ -334,6 +342,7 @@ void main() {
           () => find.text('伴奏就绪，轮到你上台了').evaluate().isNotEmpty,
         );
         expect((await player.snapshot())['isPlaying'], isFalse);
+        await capturePracticeScreen(tester, 'stage-band');
         expect(find.byType(PerformanceCharacterSlot), findsOneWidget);
         expect(find.byType(ScrollingChordLane), findsOneWidget);
         expect(find.byType(StageSpeaker), findsNWidgets(2));
@@ -392,6 +401,7 @@ void main() {
         await tester.tap(find.byTooltip('舞台设置'));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
+        await capturePracticeScreen(tester, 'stage-settings');
         final volume = tester.widget<Slider>(
           find.byKey(const Key('stage_master')),
         );
@@ -418,6 +428,7 @@ void main() {
         await _nativeUntil(tester, player, (s) => s['isPlaying'] == false);
         await tester.tap(find.byKey(const Key('stage_capture_start')));
         await tester.pumpAndSettle();
+        await capturePracticeScreen(tester, 'stage-check');
         await tester.tap(find.text('开始'));
         await _until(
           tester,
@@ -429,6 +440,7 @@ void main() {
           player,
           (s) => s['isPlaying'] == true && (s['positionMs'] as num) > 1200,
         );
+        await capturePracticeScreen(tester, 'stage-record');
         await tester.tap(find.byKey(const Key('stage_capture_stop')));
         await _until(
           tester,
@@ -455,6 +467,13 @@ void main() {
                   .onPressed !=
               null,
         );
+        await capturePracticeScreen(tester, 'stage-review');
+        await _tap(tester, find.byKey(const Key('performance_review_mix')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('performance_review_mic')), findsOneWidget);
+        await capturePracticeScreen(tester, 'stage-review-mix');
+        await _tap(tester, find.byKey(const Key('performance_review_apply')));
+        await tester.pumpAndSettle();
         final beforeReview =
             (await database.select(database.practiceSessions).get()).fold<int>(
               0,
@@ -472,6 +491,38 @@ void main() {
           tester,
           () => find.text('演奏已保存，可以从同曲演奏录音再次回听').evaluate().isNotEmpty,
         );
+        await capturePracticeScreen(tester, 'stage-saved');
+        if (const bool.fromEnvironment('PRACTICE_UI_QA')) {
+          await _tap(tester, find.byKey(const Key('performance_take_export')));
+          await _until(
+            tester,
+            () => find
+                .byKey(const Key('performance_export_render'))
+                .evaluate()
+                .isNotEmpty,
+          );
+          await capturePracticeScreen(tester, 'stage-export');
+          await _tap(
+            tester,
+            find.byKey(const Key('performance_export_render')),
+          );
+          await _until(
+            tester,
+            () => find
+                .byKey(const Key('performance_export_save'))
+                .evaluate()
+                .isNotEmpty,
+          );
+          await capturePracticeScreen(tester, 'stage-exported');
+          await tester.binding.handlePopRoute();
+          await _until(
+            tester,
+            () => find
+                .byKey(const Key('performance_take_export'))
+                .evaluate()
+                .isNotEmpty,
+          );
+        }
         final takes = await database.select(database.practiceRecordings).get();
         expect(takes.length, 1);
         expect(takes.single.kind, 'performanceTake');

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../app/practice_design/practice_sheet.dart';
 import '../../../media/playback/loop_controller.dart';
 import '../../segments/presentation/practice_segment_timecode.dart';
 
@@ -122,36 +123,15 @@ class FullscreenPracticeActions extends StatelessWidget {
   }
 }
 
-Future<void> showFullscreenPlaybackSpeedSheet({
+Future<void> showPracticeSpeedSheet({
   required BuildContext context,
   required Listenable player,
   required WidgetBuilder buildControl,
-}) => showModalBottomSheet<void>(
+}) => showPracticeSheet<void>(
   context: context,
-  isScrollControlled: true,
-  useSafeArea: true,
-  builder: (context) => SafeArea(
-    top: false,
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Align(
-            alignment: AlignmentDirectional.centerEnd,
-            child: IconButton(
-              onPressed: () => Navigator.pop(context),
-              tooltip: '关闭倍速设置',
-              icon: const Icon(Icons.close_rounded),
-            ),
-          ),
-          ListenableBuilder(
-            listenable: player,
-            builder: (context, _) => buildControl(context),
-          ),
-        ],
-      ),
-    ),
+  title: '倍速设置',
+  builder: (_) => ListenableBuilder(
+    listenable: player,
+    builder: (context, _) => buildControl(context),
   ),
 );

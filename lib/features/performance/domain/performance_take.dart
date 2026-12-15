@@ -17,6 +17,7 @@ class PerformanceTake {
   int get alignmentMs => (_json['alignmentMs'] as num).toInt();
   DateTime get createdAt => DateTime.parse(_json['createdAt'] as String);
   String get filePath => 'practice_recordings/$id.m4a';
+  String? get draftTitle => _json['draftTitle'] as String?;
   String get reason => _json['reason'] as String;
   Map<String, Object?> toJson() =>
       jsonDecode(jsonEncode({..._json, 'preset': preset.toJson()}))
@@ -80,6 +81,10 @@ class PerformanceTake {
             !(m['leadMs'] as num).isFinite ||
             (m['leadMs'] as num).abs() > 10000)) {
       throw const FormatException('录音起点估计无效');
+    }
+    final title = m['draftTitle'];
+    if (title != null && (title is! String || title.length > 120)) {
+      throw const FormatException('演奏草稿名称过长');
     }
     for (final key in ['reviewMicVolume', 'reviewBackingVolume']) {
       if (m[key] != null &&

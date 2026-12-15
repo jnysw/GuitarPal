@@ -4,10 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../app/practice_design/practice_design.dart';
 import '../../../core/platform/practice_audio_recorder.dart';
 import '../../../domain/practice_recording/practice_recording.dart';
 import '../../../domain/practice_recording/practice_recording_repository.dart';
 import '../practice_recording_providers.dart';
+import 'practice_take_history.dart';
 
 class PracticeRecordingReference {
   const PracticeRecordingReference({
@@ -36,6 +38,7 @@ class PracticeRecordingPanel extends ConsumerStatefulWidget {
     required this.pauseReference,
     this.planId,
     this.enabled = true,
+    this.studio = false,
     this.onWorkflowActiveChanged,
     this.usesOriginalDuringRecording = false,
     this.restoringPreviousMix = false,
@@ -45,7 +48,7 @@ class PracticeRecordingPanel extends ConsumerStatefulWidget {
 
   final String sourceId;
   final String? planId;
-  final bool enabled;
+  final bool enabled, studio;
   final PracticeRecordingReference Function() captureReference;
   final Duration Function() referencePosition;
   final bool Function() referenceIsPlaying;
@@ -88,6 +91,9 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
   bool _permissionPermanentlyDenied = false;
   bool _draftPersisted = false;
   bool _openingDraft = false;
+  bool _starting = false;
+  bool _tabVisible = true;
+  final _history = GlobalKey<PracticeTakeHistoryState>();
   bool _confirmingExit = false;
   int _workflowRevision = 0;
   String? _message;
@@ -102,6 +108,12 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
     _recorder = ref.read(practiceAudioRecorderProvider);
     _draftRepository = ref.read(practiceRecordingDraftRepositoryProvider);
     WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _tabVisible = TickerMode.valuesOf(context).enabled;
   }
 
   @override
@@ -161,19 +173,26 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
   }
 
   Future<void> _beginRecording() async {
-    if (!widget.enabled || widget.restoringPreviousMix || _workflowActive) {
+    if (_starting ||
+        !widget.enabled ||
+        widget.restoringPreviousMix ||
+        _workflowActive) {
       return;
     }
     setState(() {
       _message = null;
       _permissionPermanentlyDenied = false;
+      _starting = true;
     });
     try {
+      final history = _history.currentState;
+      if (history != null) await history.stop();
+      if (!mounted || !_tabVisible) return;
       var permission = await _recorder.permissionStatus();
       if (permission != MicrophonePermissionStatus.granted) {
         permission = await _recorder.requestPermission();
       }
-      if (!mounted) return;
+      if (!mounted || !_tabVisible || !widget.enabled) return;
       if (permission != MicrophonePermissionStatus.granted) {
         setState(() {
           _permissionPermanentlyDenied =
@@ -190,7 +209,7 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
       _capturePlanId = widget.planId;
       await widget.pauseReference();
       await widget.seekReference(reference.start);
-      if (!mounted) return;
+      if (!mounted || !_tabVisible || !widget.enabled) return;
 
       final revision = ++_workflowRevision;
       _setPhase(_RecordingPhase.countdown);
@@ -224,6 +243,8 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
       if (!mounted) return;
       _setPhase(_RecordingPhase.idle);
       setState(() => _message = '无法开始录音，请检查麦克风权限后重试。');
+    } finally {
+      if (mounted) setState(() => _starting = false);
     }
   }
 
@@ -677,6 +698,39 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final draft = ref.watch(
+      practiceRecordingDraftForSourceProvider(widget.sourceId),
+    );
+    final capture =
+        widget.studio &&
+        (_phase == _RecordingPhase.countdown ||
+            _phase == _RecordingPhase.recording ||
+            _phase == _RecordingPhase.stopping ||
+            (_phase == _RecordingPhase.idle &&
+                draft.hasValue &&
+                draft.asData?.value == null &&
+                !_permissionPermanentlyDenied));
+    final fallback = Card.filled(
+      key: const Key('practice_recording_panel'),
+      margin: EdgeInsets.zero,
+      color: widget.studio
+          ? const Color(0xe019182e)
+          : colors.secondaryContainer.withValues(alpha: .5),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 180),
+          child: switch (_phase) {
+            _RecordingPhase.idle => _buildIdle(context),
+            _RecordingPhase.countdown => _buildCountdown(context),
+            _RecordingPhase.recording ||
+            _RecordingPhase.stopping => _buildRecording(context),
+            _RecordingPhase.preview ||
+            _RecordingPhase.saving => _buildPreview(context),
+          },
+        ),
+      ),
+    );
     return PopScope<Object?>(
       canPop:
           _phase != _RecordingPhase.preview &&
@@ -685,25 +739,237 @@ class _PracticeRecordingPanelState extends ConsumerState<PracticeRecordingPanel>
       onPopInvokedWithResult: (didPop, result) {
         if (!didPop) unawaited(_confirmDraftExit(result));
       },
-      child: Card.filled(
-        key: const Key('practice_recording_panel'),
-        margin: EdgeInsets.zero,
-        color: colors.secondaryContainer.withValues(alpha: 0.5),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: AnimatedSwitcher(
-            duration: const Duration(milliseconds: 180),
-            child: switch (_phase) {
-              _RecordingPhase.idle => _buildIdle(context),
-              _RecordingPhase.countdown => _buildCountdown(context),
-              _RecordingPhase.recording ||
-              _RecordingPhase.stopping => _buildRecording(context),
-              _RecordingPhase.preview ||
-              _RecordingPhase.saving => _buildPreview(context),
-            },
+      child: capture
+          ? _studio(context)
+          : widget.studio
+          ? SingleChildScrollView(
+              key: const ValueKey('practice_recording_scroll'),
+              primary: false,
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: fallback,
+            )
+          : fallback,
+    );
+  }
+
+  Widget _studio(BuildContext context) {
+    final wide = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final idle = _phase == _RecordingPhase.idle;
+    final waiting = _phase == _RecordingPhase.countdown;
+    final stopping = _phase == _RecordingPhase.stopping;
+    final data = idle ? widget.captureReference() : _reference!;
+    final end = data.end;
+    final range = end != null
+        ? songRange(data.start, end)
+        : '从 ${songPoint(data.start)} 开始';
+    final accent = waiting ? PracticeColors.lime : const Color(0xffff8e98);
+    final primary = idle
+        ? '开始录音'
+        : waiting
+        ? '取消倒计时'
+        : stopping
+        ? '正在保留录音…'
+        : '停止录音';
+    final key = idle
+        ? 'practice_recording_start'
+        : waiting
+        ? 'practice_recording_cancel'
+        : 'practice_recording_stop';
+    final action = FilledButton.icon(
+      key: Key(key),
+      style: FilledButton.styleFrom(
+        minimumSize: Size.fromHeight(wide ? 48 : 54),
+        backgroundColor: idle ? PracticeColors.violet : const Color(0xff2b2443),
+        foregroundColor: PracticeColors.paper,
+        side: const BorderSide(color: PracticeColors.outline),
+      ),
+      onPressed: stopping
+          ? null
+          : idle
+          ? (widget.enabled && !widget.restoringPreviousMix && !_starting
+                ? _beginRecording
+                : null)
+          : waiting
+          ? _cancelWorkflow
+          : _stopRecording,
+      icon: Icon(
+        idle
+            ? Icons.radio_button_checked_rounded
+            : waiting
+            ? Icons.close_rounded
+            : Icons.stop_rounded,
+        color: idle ? PracticeColors.lime : accent,
+      ),
+      label: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(primary, style: practiceText(17, weight: FontWeight.w700)),
+      ),
+    );
+    Widget pair(String label, String value) => Row(
+      children: [
+        Expanded(
+          child: Text(
+            label,
+            style: practiceText(15, color: PracticeColors.subtle),
           ),
         ),
-      ),
+        Flexible(
+          flex: 2,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              value,
+              style: practiceText(16, weight: FontWeight.w600),
+            ),
+          ),
+        ),
+      ],
+    );
+    final settings = wide
+        ? Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '录音区间',
+                      style: practiceText(13, color: PracticeColors.subtle),
+                    ),
+                    const SizedBox(height: 4),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        range,
+                        style: practiceText(18, weight: FontWeight.w700),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    '倒计时',
+                    style: practiceText(13, color: PracticeColors.subtle),
+                  ),
+                  const SizedBox(height: 4),
+                  Text('3 秒', style: practiceText(18, weight: FontWeight.w700)),
+                ],
+              ),
+            ],
+          )
+        : PracticeSurface(
+            radius: 27,
+            color: const Color(0xc714131f),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 19),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('录音设置', style: practiceText(19, weight: FontWeight.w700)),
+                const SizedBox(height: 20),
+                pair(end != null ? 'A–B 区间' : '起始位置', range),
+                const Divider(height: 34),
+                pair('倒计时', '3 秒'),
+              ],
+            ),
+          );
+    final contents = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (idle) ...[
+          settings,
+          if (widget.restoringPreviousMix ||
+              widget.onRestorePreviousMix != null)
+            OutlinedButton.icon(
+              key: const Key('practice_recording_restore_mix'),
+              onPressed: widget.restoringPreviousMix
+                  ? null
+                  : widget.onRestorePreviousMix,
+              icon: const Icon(Icons.graphic_eq_rounded),
+              label: Text(widget.restoringPreviousMix ? '正在恢复伴奏…' : '恢复刚才的伴奏'),
+            ),
+          if (wide)
+            const Divider(height: 18)
+          else ...[
+            const SizedBox(height: 22),
+            Text('历史录音', style: practiceText(19, weight: FontWeight.w700)),
+            const SizedBox(height: 10),
+          ],
+          PracticeTakeHistory(
+            key: _history,
+            sourceId: widget.sourceId,
+            pauseReference: widget.pauseReference,
+            referenceIsPlaying: widget.referenceIsPlaying,
+            wide: wide,
+          ),
+        ] else ...[
+          Center(
+            child: Text(
+              waiting
+                  ? '准备演奏'
+                  : stopping
+                  ? '正在保存草稿'
+                  : '正在录音',
+              style: practiceText(17, weight: FontWeight.w700),
+            ),
+          ),
+          Center(
+            child: Text(
+              waiting
+                  ? '${_recordingElapsed.inSeconds}'
+                  : _formatDuration(_recordingElapsed),
+              style: practiceText(
+                wide ? 34 : 50,
+                weight: FontWeight.w700,
+                color: accent,
+              ),
+            ),
+          ),
+          Center(
+            child: Text(
+              range,
+              style: practiceText(15, color: PracticeColors.subtle),
+            ),
+          ),
+          if (!stopping && !waiting)
+            TextButton(onPressed: _cancelWorkflow, child: const Text('取消并删除')),
+        ],
+        if (widget.usesOriginalDuringRecording)
+          Text(
+            '录音时使用视频原声，请佩戴耳机。',
+            style: practiceText(13, color: PracticeColors.subtle),
+          ),
+        if (_message case final m?)
+          Text(m, style: practiceText(14, color: const Color(0xffffb5ba))),
+      ],
+    );
+    return LayoutBuilder(
+      key: const Key('practice_recording_panel'),
+      builder: (context, bounds) {
+        if (bounds.maxHeight < 122) {
+          return SingleChildScrollView(
+            primary: false,
+            child: Column(children: [action, contents]),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              child: SingleChildScrollView(
+                key: ValueKey('practice_recording_scroll_${_phase.name}'),
+                primary: false,
+                padding: EdgeInsets.only(top: wide ? 3 : 9),
+                child: contents,
+              ),
+            ),
+            const SizedBox(height: 6),
+            action,
+          ],
+        );
+      },
     );
   }
 

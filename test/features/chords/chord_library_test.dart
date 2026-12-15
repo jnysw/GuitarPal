@@ -102,7 +102,7 @@ void main() {
     final root = Directory.systemTemp.createTempSync('gp_chord_prefs_');
     try {
       final store = ChordPreferencesStore(() async => root);
-      expect((await store.load()).showDiagrams, isFalse);
+      expect((await store.load()).showDiagrams, isTrue);
       final p = ChordPreferences(
         showDiagrams: true,
         leftHanded: true,

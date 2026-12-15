@@ -77,6 +77,8 @@ flutter:
   uses-material-design: true
   assets:
     - assets/chords/standard_guitar_v1.json
+    - assets/practice/spoonbill.png
+    - assets/practice/stage-player.png
     - third_party/chords-db/LICENSE
 
   # To add assets to your application, add an assets section, like this:

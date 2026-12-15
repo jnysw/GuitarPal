@@ -18,6 +18,8 @@ import '../recordings/practice_recording_providers.dart';
 import 'presentation/fullscreen_controls_visibility.dart';
 import 'presentation/fullscreen_local_video_controls.dart';
 import 'presentation/fullscreen_practice_actions.dart';
+import 'widgets/chord_track_provider.dart';
+import 'widgets/local_practice_frame.dart';
 import 'widgets/video_analysis_panel.dart';
 import 'widgets/video_analysis_activity.dart';
 import 'widgets/practice_workspace.dart';
@@ -37,12 +39,14 @@ class LocalVideoPlayerScreen extends ConsumerStatefulWidget {
     this.initialSegment,
     this.planId,
     this.defaultPlaybackSpeed = 1.0,
+    this.openAudio = false,
     this.resumeBookmark,
     this.resumeSegment,
     super.key,
   });
 
   final PracticeSource source;
+  final bool openAudio;
   final PracticeSegment? initialSegment;
   final String? planId;
   final double defaultPlaybackSpeed;
@@ -63,8 +67,11 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
   final _analysisActivity = ValueNotifier<VideoAnalysisActivity?>(null);
   bool _didApplyInitialPlaybackState = false;
   bool _resumeReady = false;
+  bool _hasPlayed = false;
   bool _isFullscreen = false;
+  Orientation? _lockedOrientation;
   bool _fullscreenTransitionInProgress = false;
+  bool _restorePortraitAfterFullscreen = false;
   bool _recordingWorkflowActive = false;
   bool _restoreMixAfterRecording = false;
   bool _restoringRecordingMix = false;
@@ -74,7 +81,6 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
   int _analysisRevision = 0;
   int _analysisActivityRevision = 0;
   int _workspaceIndex = 0;
-
   String? get _videoPath {
     final uri = widget.source.canonicalUri;
     if (uri == null || uri.scheme != 'file') return null;
@@ -84,6 +90,8 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
       return null;
     }
   }
+
+  bool get _showAnalysis => kDebugMode && Platform.isAndroid;
 
   void _toggleChordDisplay() =>
       setState(() => _chordsExpanded = !_chordsExpanded);
@@ -146,6 +154,11 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
   @override
   void initState() {
     super.initState();
+    if (widget.openAudio && _showAnalysis) {
+      _workspaceIndex = 1;
+      _requestedAnalysis = AlgorithmOperation.chords;
+      _analysisRevision++;
+    }
     _sessionRecorder = PracticePlayerSessionTracker(
       ref.read(practiceSessionServiceProvider),
       sourceId: widget.source.id,
@@ -183,7 +196,11 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     controller?.removeListener(_trackPlayback);
     controller?.dispose();
     unawaited(_finishSession());
-    if (_isFullscreen || _fullscreenTransitionInProgress) {
+    if (_lockedOrientation != null ||
+        _isFullscreen ||
+        _fullscreenTransitionInProgress ||
+        _restorePortraitAfterFullscreen) {
+      _lockedOrientation = null;
       unawaited(_restoreSystemChrome());
     }
     super.dispose();
@@ -201,13 +218,19 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     );
     controller.addListener(_applyInitialPlaybackStateWhenReady);
     controller.addListener(_trackPlayback);
-    setState(() => _controller = controller);
+    setState(() {
+      _controller = controller;
+      _hasPlayed = false;
+    });
     unawaited(controller.requestSnapshot());
   }
 
   void _trackPlayback({bool resumeBaseline = false}) {
     final controller = _controller;
     if (controller == null) return;
+    if (controller.isPlaying || controller.position > Duration.zero) {
+      _hasPlayed = true;
+    }
     _sessionRecorder.observe(
       isPlaying:
           (widget.resumeBookmark == null || _resumeReady) &&
@@ -292,6 +315,23 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     }
   }
 
+  Future<void> _rotateWorkspace() async {
+    if (_fullscreenTransitionInProgress || _isFullscreen) return;
+    _lockedOrientation =
+        MediaQuery.orientationOf(context) == Orientation.landscape
+        ? Orientation.portrait
+        : Orientation.landscape;
+    await SystemChrome.setPreferredOrientations(
+      _lockedOrientation == Orientation.portrait
+          ? const [DeviceOrientation.portraitUp]
+          : const [
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
+            ],
+    );
+    if (!mounted) await _restoreSystemChrome();
+  }
+
   Future<void> _toggleFullscreen() async {
     if (_fullscreenTransitionInProgress) return;
     if (!_isFullscreen && _recordingWorkflowActive) {
@@ -302,6 +342,7 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     final next = !_isFullscreen;
     try {
       if (next) {
+        _restorePortraitAfterFullscreen = false;
         await SystemChrome.setPreferredOrientations(const [
           DeviceOrientation.landscapeLeft,
           DeviceOrientation.landscapeRight,
@@ -312,7 +353,9 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
         }
         await SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
       } else {
-        await _restoreSystemChrome();
+        await _restoreSystemChrome(
+          restorePortrait: _restorePortraitAfterFullscreen,
+        );
       }
       if (!mounted) {
         await _restoreSystemChrome();
@@ -324,8 +367,18 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     }
   }
 
-  Future<void> _restoreSystemChrome() async {
-    await SystemChrome.setPreferredOrientations(const []);
+  Future<void> _restoreSystemChrome({bool restorePortrait = false}) async {
+    await SystemChrome.setPreferredOrientations(
+      mounted && _lockedOrientation == Orientation.landscape
+          ? const [
+              DeviceOrientation.landscapeLeft,
+              DeviceOrientation.landscapeRight,
+            ]
+          : restorePortrait ||
+                mounted && _lockedOrientation == Orientation.portrait
+          ? const [DeviceOrientation.portraitUp]
+          : const [],
+    );
     await SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
   }
 
@@ -373,7 +426,10 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
     }
   }
 
-  Future<void> _activateSegment(PracticeSegment segment) async {
+  Future<void> _activateSegment(
+    PracticeSegment segment, {
+    bool play = false,
+  }) async {
     final controller = _controller;
     if (controller == null) return;
     try {
@@ -382,7 +438,9 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
         LoopRange(start: segment.start, end: segment.end),
       );
       await controller.setSpeed(segment.preferredSpeed);
-      if (mounted) {
+      if (play && mounted) await controller.play();
+      // The segment panel already highlights the active row and its speed.
+      if (mounted && _workspaceIndex != 3) {
         _showMessage(
           '已切换到「${segment.title}」 · '
           '${_formatSpeed(segment.preferredSpeed)}x',
@@ -472,7 +530,12 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
   void _showMessage(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message, maxLines: 2, overflow: TextOverflow.ellipsis),
+          duration: const Duration(seconds: 2),
+        ),
+      );
   }
 
   Future<void> _preparePerformance() async {
@@ -497,11 +560,12 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
   @override
   Widget build(BuildContext context) {
     final path = _videoPath;
-    final fileExists = path != null && File(path).existsSync();
-    if (!Platform.isAndroid || !fileExists) {
+    final supported = Platform.isAndroid;
+    final hasVideo = path != null && File(path).existsSync();
+    if (!supported || !hasVideo) {
       return _LocalVideoUnavailableView(
         title: widget.source.title,
-        message: !Platform.isAndroid
+        message: !supported
             ? '本地视频播放当前先在 Android 版本开放。'
             : '找不到这个视频文件。它可能已被系统清理或从应用目录移除。',
       );
@@ -515,325 +579,314 @@ class _LocalVideoPlayerScreenState extends ConsumerState<LocalVideoPlayerScreen>
             ?.value !=
         null;
     final keyboardVisible = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final pathForAnalysis = _showAnalysis ? path : null;
+    final tracks = pathForAnalysis == null
+        ? const <ChordTrack>[]
+        : ref.watch(
+            chordTracksProvider((
+              sourceId: widget.source.id,
+              path: pathForAnalysis,
+              bindingPath: null,
+            )),
+          );
     return PopScope(
       canPop: !_isFullscreen,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _isFullscreen) unawaited(_toggleFullscreen());
       },
-      child: Scaffold(
-        backgroundColor: _isFullscreen ? Colors.black : null,
-        appBar: _isFullscreen
-            ? null
-            : AppBar(
-                title: Text(
-                  widget.source.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+      child: LocalPracticeFrame(
+        title: widget.source.title,
+        fullscreen: _isFullscreen,
+        recording: _recordingWorkflowActive,
+        controller: _controller,
+        selectedSection: _workspaceIndex == 1 && !_showAnalysis
+            ? 0
+            : _workspaceIndex,
+        openToolsRevision: _analysisActivityRevision + _analysisRevision,
+        chordsExpanded: _chordsExpanded,
+        tracks: tracks,
+        segments: segments.asData?.value ?? const [],
+        onActivateSegment: (segment) => unawaited(_activateSegment(segment)),
+        onRotate: _rotateWorkspace,
+        onScope: _showAnalysis
+            ? () => _analysisPanelKey.currentState?.revealScope()
+            : null,
+        actions: [
+          if (hasDraft && _workspaceIndex != 2)
+            IconButton(
+              tooltip: '录音草稿',
+              onPressed: () => setState(() => _workspaceIndex = 2),
+              icon: const Icon(Icons.mic_rounded, color: Color(0xff93ff87)),
+            ),
+          if (_showAnalysis)
+            AnimatedBuilder(
+              animation: _controller ?? kAlwaysCompleteAnimation,
+              builder: (context, _) => IconButton(
+                key: const Key('local_video_performance'),
+                constraints: const BoxConstraints.tightFor(
+                  width: 38,
+                  height: 42,
                 ),
-                actions: [
-                  if (hasDraft && _workspaceIndex != 2)
-                    TextButton(
-                      onPressed: () => setState(() => _workspaceIndex = 2),
-                      child: const Text('录音草稿'),
-                    ),
-                  if (kDebugMode)
-                    AnimatedBuilder(
-                      animation: _controller ?? kAlwaysCompleteAnimation,
-                      builder: (context, _) => IconButton(
-                        key: const Key('local_video_performance'),
-                        tooltip: '去演奏，准备伴奏',
-                        onPressed:
-                            _recordingWorkflowActive ||
-                                _controller?.isReady != true
-                            ? null
-                            : _preparePerformance,
-                        icon: const Icon(Icons.headphones),
-                      ),
-                    ),
-                  if (kDebugMode)
-                    AnimatedBuilder(
-                      animation: _controller ?? kAlwaysCompleteAnimation,
-                      builder: (context, _) =>
-                          PopupMenuButton<AlgorithmOperation>(
-                            key: const Key('local_video_analysis_menu'),
-                            tooltip: '当前视频的和弦与分轨',
-                            enabled:
-                                !_recordingWorkflowActive &&
-                                _controller?.isReady == true,
-                            icon: const Icon(Icons.auto_awesome),
-                            onSelected: _openAnalysis,
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: AlgorithmOperation.chords,
-                                child: Text('扒和弦'),
-                              ),
-                              PopupMenuItem(
-                                value: AlgorithmOperation.separation,
-                                child: Text('分离音轨'),
-                              ),
-                            ],
-                          ),
-                    ),
+                padding: EdgeInsets.zero,
+                tooltip: '去演奏，准备伴奏',
+                onPressed:
+                    _recordingWorkflowActive || _controller?.isReady != true
+                    ? null
+                    : _preparePerformance,
+                icon: const Icon(Icons.headphones),
+              ),
+            ),
+          if (_showAnalysis)
+            AnimatedBuilder(
+              animation: _controller ?? kAlwaysCompleteAnimation,
+              builder: (context, _) => PopupMenuButton<AlgorithmOperation>(
+                key: const Key('local_video_analysis_menu'),
+                tooltip: '当前视频的和弦与分轨',
+                enabled:
+                    !_recordingWorkflowActive && _controller?.isReady == true,
+                icon: const Icon(Icons.auto_awesome, size: 20),
+                padding: EdgeInsets.zero,
+                onSelected: _openAnalysis,
+                itemBuilder: (_) => const [
+                  PopupMenuItem(
+                    value: AlgorithmOperation.chords,
+                    child: Text('扒和弦'),
+                  ),
+                  PopupMenuItem(
+                    value: AlgorithmOperation.separation,
+                    child: Text('分离音轨'),
+                  ),
                 ],
               ),
-        body: SafeArea(
-          top: !_isFullscreen,
-          bottom: !_isFullscreen,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final normalHeight = (constraints.maxWidth * 9 / 16)
-                  .clamp(0.0, 360.0)
-                  .clamp(
-                    0.0,
-                    constraints.maxHeight *
-                        (constraints.maxHeight < 480 ? .28 : .34),
-                  );
-              final videoHeight = _isFullscreen
-                  ? constraints.maxHeight
-                  : normalHeight;
-              return Stack(
-                children: [
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    height: videoHeight,
-                    child: SizedBox(
-                      key: const ValueKey('local_video_surface_container'),
-                      width: double.infinity,
-                      child: AnimatedBuilder(
-                        animation: _controller ?? kAlwaysCompleteAnimation,
-                        child: ColoredBox(
-                          color: Colors.black,
-                          child: AndroidView(
-                            key: ValueKey('local_video_${widget.source.id}'),
-                            viewType: 'com.guitarpal/local_video_player',
-                            creationParams: {'path': path},
-                            creationParamsCodec: const StandardMessageCodec(),
-                            onPlatformViewCreated: _onPlatformViewCreated,
+            ),
+        ],
+        video: SizedBox(
+          key: const ValueKey('local_video_surface_container'),
+          width: double.infinity,
+          child: AnimatedBuilder(
+            animation: _controller ?? kAlwaysCompleteAnimation,
+            child: ColoredBox(
+              color: Colors.black,
+              child: AndroidView(
+                key: ValueKey('local_video_${widget.source.id}'),
+                viewType: 'com.guitarpal/local_video_player',
+                creationParams: {'path': path},
+                creationParamsCodec: const StandardMessageCodec(),
+                onPlatformViewCreated: _onPlatformViewCreated,
+              ),
+            ),
+            builder: (context, videoSurface) {
+              final controller = _controller;
+              return FullscreenControlsVisibility(
+                enabled: _isFullscreen,
+                isPlaying: controller?.isPlaying ?? false,
+                controls: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    if (!_isFullscreen && !_recordingWorkflowActive)
+                      PracticeVideoCue(
+                        controller: controller,
+                        initial: !_hasPlayed,
+                        segmentTitle: widget.initialSegment?.title,
+                      ),
+                    if (_isFullscreen && controller != null)
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 12,
+                        child: SafeArea(
+                          minimum: const EdgeInsets.symmetric(horizontal: 24),
+                          child: _FullscreenTransport(
+                            controller: controller,
+                            segments: segments.asData?.value ?? const [],
+                            onActivateSegment: (segment) =>
+                                unawaited(_activateSegment(segment)),
                           ),
                         ),
-                        builder: (context, videoSurface) {
-                          final controller = _controller;
-                          return FullscreenControlsVisibility(
-                            enabled: _isFullscreen,
-                            isPlaying: controller?.isPlaying ?? false,
-                            controls: Stack(
-                              fit: StackFit.expand,
-                              children: [
-                                if (_isFullscreen && controller != null)
-                                  Positioned(
-                                    left: 0,
-                                    right: 0,
-                                    bottom: 12,
-                                    child: SafeArea(
-                                      minimum: const EdgeInsets.symmetric(
-                                        horizontal: 24,
-                                      ),
-                                      child: _FullscreenTransport(
-                                        controller: controller,
-                                        segments:
-                                            segments.asData?.value ?? const [],
-                                        onActivateSegment: (segment) =>
-                                            unawaited(
-                                              _activateSegment(segment),
-                                            ),
-                                      ),
-                                    ),
-                                  ),
-                                Positioned(
-                                  top: 8,
-                                  right: 8,
-                                  child: IconButton.filledTonal(
-                                    key: const Key('local_video_fullscreen'),
-                                    tooltip: _isFullscreen ? '退出全屏' : '全屏',
-                                    onPressed:
-                                        _isFullscreen ||
-                                            !_recordingWorkflowActive
-                                        ? _toggleFullscreen
-                                        : null,
-                                    icon: Icon(
-                                      _isFullscreen
-                                          ? Icons.fullscreen_exit_rounded
-                                          : Icons.fullscreen_rounded,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            child: videoSurface!,
-                          );
-                        },
                       ),
-                    ),
-                  ),
-                  if (kDebugMode && _isFullscreen && _controller != null)
                     Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 64,
-                      child: SafeArea(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            VideoChordPlaybackStrip(
-                              sourceId: widget.source.id,
-                              path: path,
-                              controller: _controller!,
-                              compact: true,
-                              expanded: _chordsExpanded,
-                              onToggleExpanded: _toggleChordDisplay,
-                              enabled: !_recordingWorkflowActive,
-                              onCalibrate: (task) async {
-                                await _toggleFullscreen();
-                                if (mounted) {
-                                  _openAnalysis(
-                                    AlgorithmOperation.chords,
-                                    calibrate: task,
-                                  );
-                                }
-                              },
-                            ),
-                            ValueListenableBuilder<VideoAnalysisActivity?>(
-                              valueListenable: _analysisActivity,
-                              builder: (context, activity, _) =>
-                                  activity == null
-                                  ? const SizedBox.shrink()
-                                  : Padding(
-                                      padding: const EdgeInsets.only(left: 12),
-                                      child: FilledButton.tonalIcon(
-                                        key: const Key(
-                                          'fullscreen_analysis_activity',
-                                        ),
-                                        onPressed: _showAnalysisActivity,
-                                        icon: const Icon(
-                                          Icons.graphic_eq_rounded,
-                                        ),
-                                        label: Text(activity.label),
-                                      ),
-                                    ),
-                            ),
-                          ],
+                      top: 8,
+                      right: 8,
+                      child: IconButton.filledTonal(
+                        key: const Key('local_video_fullscreen'),
+                        tooltip: _isFullscreen ? '退出全屏' : '全屏',
+                        onPressed: _isFullscreen || !_recordingWorkflowActive
+                            ? _toggleFullscreen
+                            : null,
+                        icon: Icon(
+                          _isFullscreen
+                              ? Icons.fullscreen_exit_rounded
+                              : Icons.fullscreen_rounded,
                         ),
                       ),
                     ),
-                  Positioned(
-                    key: const ValueKey('local_video_controls_region'),
-                    top: _isFullscreen ? 0 : normalHeight,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: Offstage(
-                      offstage: _isFullscreen,
-                      child: _controller == null
-                          ? const Center(child: CircularProgressIndicator())
-                          : AnimatedBuilder(
-                              animation: _controller!,
-                              builder: (context, _) => PracticeWorkspace(
-                                selectedSection: _workspaceIndex,
-                                keyboardVisible: keyboardVisible,
-                                recordingActive: _recordingWorkflowActive,
-                                analysisActivity: _analysisActivity,
-                                onOpenAnalysisActivity: _showAnalysisActivity,
-                                onSelectSection: (value) =>
-                                    setState(() => _workspaceIndex = value),
-                                chordStrip: kDebugMode
-                                    ? VideoChordPlaybackStrip(
-                                        sourceId: widget.source.id,
-                                        path: path,
-                                        controller: _controller!,
-                                        showTimeline: true,
-                                        expanded: _chordsExpanded,
-                                        onToggleExpanded: _toggleChordDisplay,
-                                        enabled: !_recordingWorkflowActive,
-                                        onCalibrate: (task) => _openAnalysis(
-                                          AlgorithmOperation.chords,
-                                          calibrate: task,
-                                        ),
-                                      )
-                                    : null,
-                                controller: _controller!,
-                                segments: segments,
-                                analysisPanel: kDebugMode
-                                    ? VideoAnalysisPanel(
-                                        key: _analysisPanelKey,
-                                        source: widget.source,
-                                        embedded: true,
-                                        path: path,
-                                        controller: _controller!,
-                                        planId: _sessionRecorder.activePlanId,
-                                        enabled:
-                                            !_recordingWorkflowActive &&
-                                            _controller!.isReady &&
-                                            _controller!.duration >
-                                                Duration.zero,
-                                        requestedOperation: _requestedAnalysis,
-                                        requestedChordCalibration:
-                                            _requestedChordCalibration,
-                                        requestRevision: _analysisRevision,
-                                        openActivityRevision:
-                                            _analysisActivityRevision,
-                                        onActivityChanged: (activity) {
-                                          if (mounted) {
-                                            _analysisActivity.value = activity;
-                                          }
-                                        },
-                                        onSaveLoop: _saveCurrentLoop,
-                                        recordingActive:
-                                            _recordingWorkflowActive,
-                                      )
-                                    : null,
-                                recordingPanel: PracticeRecordingPanel(
-                                  key: ValueKey(
-                                    'local_recording_${widget.source.id}',
-                                  ),
-                                  sourceId: widget.source.id,
-                                  planId: _sessionRecorder.activePlanId,
-                                  enabled:
-                                      _controller!.isReady &&
-                                      _controller!.duration > Duration.zero,
-                                  captureReference: () =>
-                                      _captureRecordingReference(
-                                        _controller!,
-                                        segments.asData?.value ?? const [],
-                                      ),
-                                  referencePosition: () =>
-                                      _controller!.position,
-                                  referenceIsPlaying: () =>
-                                      _controller!.isPlaying,
-                                  seekReference: _controller!.seek,
-                                  playReference: _controller!.play,
-                                  pauseReference: _controller!.pause,
-                                  onWorkflowActiveChanged:
-                                      _recordingWorkflowChanged,
-                                  usesOriginalDuringRecording:
-                                      _controller!.stemsLoaded ||
-                                      (_recordingWorkflowActive &&
-                                          _restoreMixAfterRecording),
-                                  restoringPreviousMix: _restoringRecordingMix,
-                                  onRestorePreviousMix:
-                                      _restoreMixAfterRecording &&
-                                          !_controller!.stemsLoaded &&
-                                          !_recordingWorkflowActive
-                                      ? _restoreRecordingMix
-                                      : null,
-                                ),
-                                onSaveSegment: _saveCurrentLoop,
-                                onActivateSegment: (segment) =>
-                                    unawaited(_activateSegment(segment)),
-                                onEditSegment: (segment) =>
-                                    unawaited(_editSegment(segment)),
-                                onDeleteSegment: (segment) =>
-                                    unawaited(_deleteSegment(segment)),
-                              ),
-                            ),
-                    ),
-                  ),
-                ],
+                  ],
+                ),
+                child: videoSurface!,
               );
             },
           ),
         ),
+        fullscreenOverlay: _showAnalysis && _isFullscreen && _controller != null
+            ? Positioned(
+                top: 0,
+                left: 0,
+                right: 64,
+                child: SafeArea(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      VideoChordPlaybackStrip(
+                        sourceId: widget.source.id,
+                        path: path,
+                        bindingPath: null,
+                        controller: _controller!,
+                        compact: true,
+                        expanded: _chordsExpanded,
+                        onToggleExpanded: _toggleChordDisplay,
+                        enabled: !_recordingWorkflowActive,
+                        onCalibrate: (task) async {
+                          await _toggleFullscreen();
+                          if (mounted) {
+                            _openAnalysis(
+                              AlgorithmOperation.chords,
+                              calibrate: task,
+                            );
+                          }
+                        },
+                      ),
+                      ValueListenableBuilder<VideoAnalysisActivity?>(
+                        valueListenable: _analysisActivity,
+                        builder: (context, activity, _) => activity == null
+                            ? const SizedBox.shrink()
+                            : Padding(
+                                padding: const EdgeInsets.only(left: 12),
+                                child: FilledButton.tonalIcon(
+                                  key: const Key(
+                                    'fullscreen_analysis_activity',
+                                  ),
+                                  onPressed: _showAnalysisActivity,
+                                  icon: const Icon(Icons.graphic_eq_rounded),
+                                  label: Text(activity.label),
+                                ),
+                              ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            : null,
+        board: pathForAnalysis == null || _controller == null
+            ? null
+            : (mode, preview, fingering) => VideoChordPlaybackStrip(
+                sourceId: widget.source.id,
+                path: pathForAnalysis,
+                bindingPath: null,
+                controller: _controller!,
+                layout: mode,
+                segmentTitle: segments.asData?.value
+                    .where(
+                      (segment) =>
+                          segment.start == _controller!.loopController.start &&
+                          segment.end == _controller!.loopController.end,
+                    )
+                    .firstOrNull
+                    ?.title,
+                onTogglePreview: preview,
+                onFingering: fingering,
+                enabled: !_recordingWorkflowActive,
+                expanded: fingering != null || _chordsExpanded,
+                onToggleExpanded: fingering == null && _workspaceIndex == 0
+                    ? _toggleChordDisplay
+                    : null,
+                onAnalyse: () => _openAnalysis(AlgorithmOperation.chords),
+                onCalibrate: (task) =>
+                    _openAnalysis(AlgorithmOperation.chords, calibrate: task),
+              ),
+        workspace: (wide) => _controller == null
+            ? const Center(child: CircularProgressIndicator())
+            : AnimatedBuilder(
+                animation: _controller!,
+                builder: (context, _) => PracticeWorkspace(
+                  selectedSection: _workspaceIndex,
+                  keyboardVisible: keyboardVisible,
+                  recordingActive: _recordingWorkflowActive,
+                  analysisActivity: _analysisActivity,
+                  onOpenAnalysisActivity: _showAnalysisActivity,
+                  onSelectSection: (value) =>
+                      setState(() => _workspaceIndex = value),
+                  showTransport: !wide,
+                  controller: _controller!,
+                  tracks: tracks,
+                  segments: segments,
+                  analysisPanel: _showAnalysis
+                      ? VideoAnalysisPanel(
+                          key: _analysisPanelKey,
+                          source: widget.source,
+                          embedded: true,
+                          path: path,
+                          bindingPath: null,
+                          controller: _controller!,
+                          planId: _sessionRecorder.activePlanId,
+                          enabled:
+                              !_recordingWorkflowActive &&
+                              _controller!.isReady &&
+                              _controller!.duration > Duration.zero,
+                          requestedOperation: _requestedAnalysis,
+                          requestedChordCalibration: _requestedChordCalibration,
+                          requestRevision: _analysisRevision,
+                          openActivityRevision: _analysisActivityRevision,
+                          onActivityChanged: (activity) {
+                            if (mounted) {
+                              _analysisActivity.value = activity;
+                            }
+                          },
+                          onSaveLoop: _saveCurrentLoop,
+                          recordingActive: _recordingWorkflowActive,
+                        )
+                      : null,
+                  recordingPanel: supported
+                      ? PracticeRecordingPanel(
+                          studio: true,
+                          key: ValueKey('local_recording_${widget.source.id}'),
+                          sourceId: widget.source.id,
+                          planId: _sessionRecorder.activePlanId,
+                          enabled:
+                              _controller!.isReady &&
+                              _controller!.duration > Duration.zero,
+                          captureReference: () => _captureRecordingReference(
+                            _controller!,
+                            segments.asData?.value ?? const [],
+                          ),
+                          referencePosition: () => _controller!.position,
+                          referenceIsPlaying: () => _controller!.isPlaying,
+                          seekReference: _controller!.seek,
+                          playReference: _controller!.play,
+                          pauseReference: _controller!.pause,
+                          onWorkflowActiveChanged: _recordingWorkflowChanged,
+                          usesOriginalDuringRecording:
+                              _controller!.stemsLoaded ||
+                              (_recordingWorkflowActive &&
+                                  _restoreMixAfterRecording),
+                          restoringPreviousMix: _restoringRecordingMix,
+                          onRestorePreviousMix:
+                              _restoreMixAfterRecording &&
+                                  !_controller!.stemsLoaded &&
+                                  !_recordingWorkflowActive
+                              ? _restoreRecordingMix
+                              : null,
+                        )
+                      : null,
+                  onSaveSegment: _saveCurrentLoop,
+                  onPlaySegment: (segment) =>
+                      unawaited(_activateSegment(segment, play: true)),
+                  onActivateSegment: (segment) =>
+                      unawaited(_activateSegment(segment)),
+                  onEditSegment: (segment) => unawaited(_editSegment(segment)),
+                  onDeleteSegment: (segment) =>
+                      unawaited(_deleteSegment(segment)),
+                ),
+              ),
       ),
     );
   }
@@ -897,7 +950,7 @@ class _FullscreenTransport extends StatelessWidget {
         onChangeLoop: controller.setLoopEnabled,
         speed: controller.speed,
         onOpenSpeed: controller.isReady
-            ? () => showFullscreenPlaybackSpeedSheet(
+            ? () => showPracticeSpeedSheet(
                 context: context,
                 player: controller,
                 buildControl: (_) => PrecisePlaybackSpeedControl(

@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+
+import 'presentation/light_glass.dart';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -319,190 +322,217 @@ class _PerformanceExportScreenState
     onPopInvokedWithResult: (popped, _) {
       if (!popped) unawaited(_leave());
     },
-    child: Scaffold(
+    child: GlassPage(
       appBar: AppBar(
         title: const Text('导出演奏音频'),
         leading: BackButton(onPressed: _leave),
       ),
-      body: SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: ListView(
-              padding: const EdgeInsets.all(20),
-              children: [
-                Text(
-                  widget.title,
-                  style: Theme.of(context).textTheme.headlineSmall,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  '${(widget.take.durationMs / 1000).toStringAsFixed(1)} 秒 · ${widget.take.preset.speed.toStringAsFixed(2)}× 演奏',
-                ),
-                const SizedBox(height: 16),
-                if (_result case final result? when !_editingSettings) ...[
-                  Card(
-                    margin: EdgeInsets.zero,
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Icon(
-                            _savedToFiles
-                                ? Icons.task_alt
-                                : Icons.audio_file_outlined,
-                            size: 36,
-                            color: Theme.of(context).colorScheme.primary,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _savedToFiles ? '已保存到文件' : '音频已生成',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            _resultBacking ? '我的演奏 + 本次伴奏' : '仅我的录音',
-                            textAlign: TextAlign.center,
-                          ),
-                          Text(
-                            'WAV · ${(result.bytes / 1024 / 1024).toStringAsFixed(1)} MB',
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 16),
-                          FilledButton.icon(
-                            key: const Key('performance_export_save'),
-                            onPressed: _busy ? null : () => _action('save'),
-                            icon: const Icon(Icons.save_alt),
-                            label: Text(_savedToFiles ? '另存一份' : '保存到文件'),
-                          ),
-                          const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            onPressed: _busy ? null : () => _action('play'),
-                            icon: Icon(
-                              _playing ? Icons.stop : Icons.play_arrow,
-                            ),
-                            label: Text(_playing ? '停止回听' : '回听导出音频'),
-                          ),
-                          OutlinedButton.icon(
-                            key: const Key('performance_export_share'),
-                            onPressed: _busy ? null : () => _action('share'),
-                            icon: const Icon(Icons.share_outlined),
-                            label: const Text('系统分享'),
-                          ),
-                          if (!_savedToFiles)
-                            const Text('请保存到文件以长期留存，本机临时作品会在 7 天后清理。'),
-                          ExpansionTile(
-                            tilePadding: EdgeInsets.zero,
-                            title: const Text('音频详情'),
-                            children: [
-                              const Text('44.1 kHz · 16 bit · 立体声'),
-                              Text(
-                                '整体防削顶衰减 ${math.max(0, -20 * math.log(result.attenuation) / math.ln10).toStringAsFixed(1)} dB',
-                              ),
-                            ],
-                          ),
-                        ],
+      body: GlassScroll(
+        footer: _result != null && !_editingSettings
+            ? _resultActions()
+            : _renderActions(),
+        children: [
+          GlassRow(
+            widget.title,
+            large: true,
+            detail:
+                '${(widget.take.durationMs / 1000).toStringAsFixed(1)} 秒  ·  ${widget.take.preset.speed.toStringAsFixed(2)}× 演奏',
+          ),
+          const SizedBox(height: 14),
+          if (_result case final result? when !_editingSettings) ...[
+            GlassPanel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: CircleAvatar(
+                      backgroundColor: StageGlass.lime,
+                      foregroundColor: StageGlass.ink,
+                      radius: 24,
+                      child: Icon(
+                        _savedToFiles
+                            ? Icons.check_rounded
+                            : Icons.audio_file_outlined,
+                        size: 26,
                       ),
                     ),
                   ),
-                ],
-                if (_result == null || _editingSettings) ...[
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: const Text('混入本次伴奏'),
-                    subtitle: Text(
-                      widget.take.preset.speed == 1
-                          ? '沿用录制时的选轨与已保存的回听音量'
-                          : '当前仅支持 1.00× 伴奏混音，此成果可仅导出录音',
-                    ),
-                    value: _backing,
-                    onChanged: _busy || widget.take.preset.speed != 1
-                        ? null
-                        : _changeBacking,
-                  ),
-                  Text(
-                    _backing
-                        ? '将伴奏与录音合成一个音频文件，使用已保存的试听对齐。'
-                        : '将我的录音另存为 WAV，应用已保存的录音音量。',
-                  ),
-                  const SizedBox(height: 16),
-                ],
-                if (_generating) ...[
-                  Semantics(
-                    liveRegion: true,
-                    child: Text(_cancelling ? '正在停止生成…' : _stage),
+                  const SizedBox(height: 10),
+                  GlassCopy(
+                    _savedToFiles ? '已保存到文件' : '音频已生成',
+                    heading: true,
+                    center: true,
                   ),
                   const SizedBox(height: 8),
-                  LinearProgressIndicator(
-                    value: _progress > 0 ? _progress : null,
+                  GlassCopy(
+                    _resultBacking ? '我的演奏 + 本次伴奏' : '仅我的录音',
+                    center: true,
                   ),
-                  if (_progress > 0) Text('${(_progress * 100).floor()}%'),
-                  TextButton(
-                    key: const Key('performance_export_cancel'),
-                    onPressed: _cancelling ? null : _cancel,
-                    child: const Text('取消生成'),
+                  GlassCopy(
+                    'WAV  ·  ${(result.bytes / 1024 / 1024).toStringAsFixed(1)} MB',
+                    center: true,
                   ),
-                ],
-                if (_message.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 12),
-                    child: Semantics(liveRegion: true, child: Text(_message)),
-                  ),
-                if (_result == null || _editingSettings)
-                  FilledButton.icon(
-                    key: const Key('performance_export_render'),
-                    onPressed: _busy ? null : _render,
-                    icon: const Icon(Icons.audio_file_outlined),
-                    label: Text(
-                      _failed
-                          ? '重试生成'
-                          : _result == null
-                          ? '生成音频'
-                          : '重新生成音频',
+                  const SizedBox(height: 12),
+                  Center(
+                    child: OutlinedButton.icon(
+                      onPressed: _busy ? null : () => _action('play'),
+                      icon: Icon(
+                        _playing
+                            ? Icons.stop_rounded
+                            : Icons.play_arrow_rounded,
+                      ),
+                      label: Text(_playing ? '停止回听' : '回听导出音频'),
                     ),
                   ),
-                if (_failed && _backing && !_busy)
-                  OutlinedButton(
-                    onPressed: () {
-                      _changeBacking(false);
-                      unawaited(_render());
-                    },
-                    child: const Text('仅导出录音'),
-                  ),
-                if (_result != null && _editingSettings)
-                  OutlinedButton(
-                    key: const Key('performance_export_restore'),
-                    onPressed: _busy ? null : _restoreResult,
-                    child: const Text('返回已生成音频'),
-                  ),
-                if (_result != null && !_editingSettings)
-                  TextButton.icon(
-                    key: const Key('performance_export_render'),
-                    onPressed: _busy ? null : _editSettings,
-                    icon: const Icon(Icons.tune),
-                    label: const Text('调整导出设置'),
-                  ),
-                const SizedBox(height: 12),
-                ExpansionTile(
-                  tilePadding: EdgeInsets.zero,
-                  title: const Text('格式与注意事项'),
-                  children: [
-                    const Text(
-                      'WAV · 44.1 kHz · 16 bit · 立体声。仅使用本机文件，原始录音保持不变，导出不增加练习时长。',
-                    ),
-                    Text(
-                      '试听微调 ${widget.take.alignmentMs} ms；设备与蓝牙延迟仍需凭听感校准。建议戴耳机录制，避免麦克风再次收到外放伴奏。',
+                  if (!_savedToFiles) ...[
+                    const SizedBox(height: 10),
+                    const GlassCopy(
+                      '请保存到文件以长期留存，本机临时作品会在 7 天后清理。',
+                      center: true,
                     ),
                   ],
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ),
+            const SizedBox(height: 12),
+            GlassRow(
+              '音频详情',
+              detail:
+                  '44.1 kHz  ·  16 bit  ·  立体声\n防削顶衰减 ${math.max(0, -20 * math.log(result.attenuation) / math.ln10).toStringAsFixed(1)} dB',
+            ),
+          ] else if (_generating)
+            GlassPanel(
+              child: Semantics(
+                liveRegion: true,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    GlassCopy(_cancelling ? '正在停止生成…' : _stage, heading: true),
+                    const SizedBox(height: 14),
+                    LinearProgressIndicator(
+                      value: _progress > 0 ? _progress : null,
+                      minHeight: 7,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    const SizedBox(height: 10),
+                    if (_progress > 0)
+                      GlassCopy('${(_progress * 100).floor()}%', center: true),
+                    const GlassCopy('请保持页面打开，切换到后台会中断生成。', center: true),
+                  ],
+                ),
+              ),
+            )
+          else ...[
+            const GlassCopy('导出内容', heading: true),
+            const SizedBox(height: 10),
+            GlassPanel(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              selected: _backing,
+              child: SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text(
+                  '混入本次伴奏',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: GlassCopy(
+                  widget.take.preset.speed == 1
+                      ? '使用录制时选择的声部和已保存的混音设置'
+                      : '仅原速演奏支持混入伴奏，这次可以单独导出录音。',
+                ),
+                value: _backing,
+                onChanged: _busy || widget.take.preset.speed != 1
+                    ? null
+                    : _changeBacking,
+              ),
+            ),
+            const SizedBox(height: 10),
+            GlassRow(
+              'WAV  ·  44.1 kHz  ·  16 bit',
+              detail: _backing
+                  ? '立体声  ·  录音与伴奏合成一份文件\n试听对齐 ${widget.take.alignmentMs} ms'
+                  : '立体声  ·  仅我的录音，沿用回听时保存的录音音量',
+            ),
+            const SizedBox(height: 12),
+            const GlassCopy('音频在本机生成，原始录音保持不变。导出不计入练习时长。'),
+          ],
+          if (_message.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Semantics(
+                liveRegion: true,
+                child: GlassCopy(_message, error: _failed, center: true),
+              ),
+            ),
+        ],
       ),
     ),
+  );
+
+  Widget _resultActions() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      FilledButton.icon(
+        key: const Key('performance_export_save'),
+        onPressed: _busy ? null : () => _action('save'),
+        icon: const Icon(Icons.save_alt_rounded),
+        label: Text(_savedToFiles ? '另存一份' : '保存到文件'),
+      ),
+      const SizedBox(height: 10),
+      OutlinedButton.icon(
+        key: const Key('performance_export_share'),
+        onPressed: _busy ? null : () => _action('share'),
+        icon: const Icon(Icons.share_outlined),
+        label: const Text('系统分享'),
+      ),
+      TextButton.icon(
+        key: const Key('performance_export_render'),
+        onPressed: _busy ? null : _editSettings,
+        icon: const Icon(Icons.tune),
+        label: const Text('调整导出设置'),
+      ),
+    ],
+  );
+
+  Widget _renderActions() => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (_generating)
+        OutlinedButton(
+          key: const Key('performance_export_cancel'),
+          onPressed: _cancelling ? null : _cancel,
+          child: const Text('取消生成'),
+        )
+      else ...[
+        FilledButton(
+          key: const Key('performance_export_render'),
+          onPressed: _busy ? null : _render,
+          child: Text(
+            _failed
+                ? '重试生成'
+                : _result == null
+                ? '生成音频'
+                : '重新生成音频',
+          ),
+        ),
+        if (_failed && _backing && !_busy) ...[
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: () {
+              _changeBacking(false);
+              unawaited(_render());
+            },
+            child: const Text('仅导出录音'),
+          ),
+        ],
+        if (_result != null && _editingSettings) ...[
+          const SizedBox(height: 10),
+          OutlinedButton(
+            key: const Key('performance_export_restore'),
+            onPressed: _busy ? null : _restoreResult,
+            child: const Text('返回已生成音频'),
+          ),
+        ],
+      ],
+    ],
   );
 }

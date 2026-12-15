@@ -7,10 +7,14 @@ class GuitarChordDiagram extends StatelessWidget {
     super.key,
     required this.voicing,
     this.leftHanded = false,
+    this.dotColor,
+    this.preview = false,
     this.size = const Size(112, 132),
   });
   final GuitarVoicing voicing;
   final bool leftHanded;
+  final Color? dotColor;
+  final bool preview;
   final Size size;
   @override
   Widget build(BuildContext context) => Semantics(
@@ -22,6 +26,8 @@ class GuitarChordDiagram extends StatelessWidget {
           voicing,
           Theme.of(context).colorScheme.onSurface,
           leftHanded,
+          dotColor: dotColor,
+          preview: preview,
         ),
       ),
     ),
@@ -29,10 +35,18 @@ class GuitarChordDiagram extends StatelessWidget {
 }
 
 class GuitarChordPainter extends CustomPainter {
-  const GuitarChordPainter(this.voicing, this.color, this.leftHanded);
+  const GuitarChordPainter(
+    this.voicing,
+    this.color,
+    this.leftHanded, {
+    this.dotColor,
+    this.preview = false,
+  });
   final GuitarVoicing voicing;
   final Color color;
   final bool leftHanded;
+  final Color? dotColor;
+  final bool preview;
   @override
   void paint(Canvas canvas, Size size) {
     final unit = size.width / 112;
@@ -41,7 +55,9 @@ class GuitarChordPainter extends CustomPainter {
     final p = Paint()
       ..color = color
       ..strokeWidth = 1;
-    double x(int string) => 22 + (leftHanded ? 5 - string : string) * 15.0;
+    double x(int string) =>
+        (preview ? 12 : 22) +
+        (leftHanded ? 5 - string : string) * (preview ? 18.0 : 15.0);
     void text(String value, Offset at, {double font = 10, Color? ink}) {
       final tp = TextPainter(
         text: TextSpan(
@@ -58,7 +74,7 @@ class GuitarChordPainter extends CustomPainter {
       canvas.drawLine(Offset(x(i), top), Offset(x(i), top + 4 * h), p);
       final f = voicing.frets[i];
       if (f <= 0) text(f < 0 ? '×' : '○', Offset(x(i), 13), font: 13);
-      text('${6 - i}', Offset(x(i), 125), font: 9);
+      if (!preview) text('${6 - i}', Offset(x(i), 125), font: 9);
     }
     for (var i = 0; i <= 4; i++) {
       canvas.drawLine(
@@ -70,6 +86,7 @@ class GuitarChordPainter extends CustomPainter {
     if (voicing.baseFret > 1) {
       text('${voicing.baseFret}', const Offset(8, top + h / 2));
     }
+    p.color = dotColor ?? color;
     for (final b in voicing.barres) {
       final y = top + (b[0] - voicing.baseFret + .5) * h;
       final a = x(b[1]), z = x(b[2]);
@@ -89,12 +106,13 @@ class GuitarChordPainter extends CustomPainter {
       if (f > 0) {
         final at = Offset(x(i), top + (f - voicing.baseFret + .5) * h);
         canvas.drawCircle(at, 6, p);
+        if (preview) continue;
         // Cut out numbers against dark/light theme ink.
         text(
           '${voicing.fingers[i]}',
           at,
           font: 9,
-          ink: color.computeLuminance() > .5 ? Colors.black : Colors.white,
+          ink: p.color.computeLuminance() > .5 ? Colors.black : Colors.white,
         );
       }
     }
@@ -105,5 +123,7 @@ class GuitarChordPainter extends CustomPainter {
   bool shouldRepaint(GuitarChordPainter oldDelegate) =>
       oldDelegate.voicing != voicing ||
       oldDelegate.color != color ||
+      oldDelegate.dotColor != dotColor ||
+      oldDelegate.preview != preview ||
       oldDelegate.leftHanded != leftHanded;
 }

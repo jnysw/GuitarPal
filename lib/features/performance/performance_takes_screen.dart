@@ -1,10 +1,14 @@
 import 'package:flutter/material.dart';
+
+import 'presentation/light_glass.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../domain/practice_recording/practice_recording.dart';
 import '../recordings/practice_recording_providers.dart';
 import 'domain/performance_take.dart';
+import 'domain/performance_comparison.dart';
 import 'performance_take_providers.dart';
 import 'performance_dialog.dart';
 
@@ -39,9 +43,8 @@ class _PerformanceTakesState extends ConsumerState<PerformanceTakesScreen> {
   }
 
   Future<void> _compare(List<PracticeRecording> items) async {
-    final chosen = items.where((r) => _selected.contains(r.id)).toList()
-      ..sort((a, b) => a.recordedAt.compareTo(b.recordedAt));
-    if (chosen.length != 2) return;
+    final chosen = _chosen(items);
+    if (chosen.length != 2 || _incompatible(chosen) != null) return;
     await context.push(
       Uri(
         path: '/performance/compare',
@@ -52,6 +55,12 @@ class _PerformanceTakesState extends ConsumerState<PerformanceTakesScreen> {
         },
       ).toString(),
     );
+    if (mounted) {
+      setState(() {
+        _selecting = false;
+        _selected.clear();
+      });
+    }
   }
 
   Future<void> _open(BuildContext context, WidgetRef ref, String id) async {
@@ -130,165 +139,237 @@ class _PerformanceTakesState extends ConsumerState<PerformanceTakesScreen> {
             ?.where((t) => !items.any((r) => r.id == t.id))
             .toList() ??
         [];
-    return Scaffold(
-      appBar: AppBar(title: const Text('演奏录音')),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
+    final busy = saved.isLoading || drafts.isLoading;
+    final failed = saved.hasError || drafts.hasError;
+    final empty = items.isEmpty && pending.isEmpty;
+    final chosen = _chosen(items);
+    final error = _incompatible(chosen);
+
+    void toggleSelection() => setState(() {
+      _selecting = !_selecting;
+      _selected.clear();
+    });
+
+    return PopScope(
+      canPop: !_selecting,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped && _selecting) toggleSelection();
+      },
+      child: GlassPage(
+        appBar: AppBar(
+          title: Text(_selecting ? '选择两条录音' : '演奏录音'),
+          actions: [
+            if (_selecting)
+              TextButton(onPressed: toggleSelection, child: const Text('取消')),
+          ],
+        ),
+        body: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Text('同一首歌，不同时间的你', style: TextStyle(fontSize: 22)),
-            const SizedBox(height: 8),
-            const Text('把以前与现在的演奏轮流听一遍，听见自己的变化。'),
-            if (items.length >= 2 || _selecting) ...[
-              const SizedBox(height: 12),
-              OutlinedButton.icon(
-                key: const Key('performance_compare_select'),
-                onPressed: () => setState(() {
-                  _selecting = !_selecting;
-                  _selected.clear();
-                }),
-                icon: Icon(_selecting ? Icons.close : Icons.compare_arrows),
-                label: Text(_selecting ? '取消选择' : '对比两次演奏'),
-              ),
-              if (_selecting)
-                FilledButton(
-                  key: const Key('performance_compare_open'),
-                  onPressed:
-                      items.where((r) => _selected.contains(r.id)).length == 2
-                      ? () => _compare(items)
-                      : null,
-                  child: Text(
-                    '开始对比（${items.where((r) => _selected.contains(r.id)).length}/2）',
-                  ),
-                ),
-            ],
-            if (saved.isLoading || drafts.isLoading)
-              const LinearProgressIndicator(),
-            if (saved.hasError || drafts.hasError)
-              Card(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('部分录音暂时无法读取'),
-                      const Text('当前列表可能不完整，请重试后再管理录音。'),
-                      TextButton.icon(
-                        key: const Key('performance_takes_retry'),
-                        onPressed: _refresh,
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('重新加载'),
+            Expanded(
+              child: RefreshIndicator(
+                onRefresh: _refresh,
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 16),
+                  children: [
+                    if (busy) const LinearProgressIndicator(),
+                    if (failed)
+                      GlassPanel(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            const GlassCopy('部分录音暂时无法读取', heading: true),
+                            const GlassCopy('列表可能不完整，重新加载后再管理录音。'),
+                            TextButton.icon(
+                              key: const Key('performance_takes_retry'),
+                              onPressed: _refresh,
+                              icon: const Icon(Icons.refresh),
+                              label: const Text('重新加载'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (!busy && !failed && empty)
+                      GlassPanel(
+                        child: Column(
+                          children: [
+                            const SizedBox(height: 20),
+                            Image.asset(
+                              'assets/practice/stage-player.png',
+                              height: 170,
+                              excludeFromSemantics: true,
+                            ),
+                            const SizedBox(height: 20),
+                            const GlassCopy(
+                              '还没有演奏录音',
+                              heading: true,
+                              center: true,
+                            ),
+                            const SizedBox(height: 6),
+                            const GlassCopy('准备好伴奏，到舞台录下第一遍演奏。', center: true),
+                            const SizedBox(height: 24),
+                          ],
+                        ),
+                      ),
+                    if (!empty && !_selecting)
+                      const GlassCopy('同一首歌，不同时间的你', heading: true),
+                    if (!_selecting && items.length >= 2) ...[
+                      const SizedBox(height: 12),
+                      OutlinedButton.icon(
+                        key: const Key('performance_compare_select'),
+                        onPressed: toggleSelection,
+                        icon: const Icon(Icons.compare_arrows_rounded),
+                        label: const Text('对比两次演奏'),
                       ),
                     ],
-                  ),
-                ),
-              ),
-            if (!saved.isLoading &&
-                !drafts.isLoading &&
-                !saved.hasError &&
-                !drafts.hasError &&
-                items.isEmpty &&
-                pending.isEmpty)
-              Padding(
-                padding: const EdgeInsets.symmetric(vertical: 24),
-                child: Column(
-                  children: [
-                    const Icon(Icons.mic_none, size: 48),
-                    const SizedBox(height: 12),
-                    const Text('还没有演奏录音'),
-                    const Text('准备好伴奏，到舞台录下第一遍演奏。'),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      key: const Key('performance_takes_prepare'),
-                      onPressed: () => context.push(
-                        Uri(
-                          path: '/performance/prepare',
-                          queryParameters: {'sourceId': sourceId},
-                        ).toString(),
-                      ),
-                      icon: const Icon(Icons.headphones),
-                      label: const Text('去准备伴奏'),
-                    ),
+                    if (!_selecting && pending.isNotEmpty) ...[
+                      const SizedBox(height: 20),
+                      GlassCopy('待处理  ·  ${pending.length}', heading: true),
+                      for (final t in pending) ...[
+                        const SizedBox(height: 10),
+                        GlassRow(
+                          t.trial ? '麦克风试录草稿' : t.draftTitle ?? '未保存的演奏草稿',
+                          detail:
+                              '${_date(t.createdAt)}  ·  ${t.durationMs > 0 ? _duration(t.durationMs) : '待恢复'}',
+                          onTap: () => _open(context, ref, t.id),
+                          trailing: IconButton(
+                            tooltip: '删除草稿',
+                            icon: const Icon(Icons.delete_outline_rounded),
+                            onPressed: () =>
+                                _delete(context, ref, t.id, draft: t),
+                          ),
+                        ),
+                      ],
+                    ],
+                    if (_selecting) ...[
+                      const GlassCopy('选择两次已保存的演奏。较早的一次标为 A，较晚的一次标为 B。'),
+                      const SizedBox(height: 8),
+                      if (error != null) GlassCopy(error, error: true),
+                    ],
+                    if (items.isNotEmpty) ...[
+                      if (!_selecting) ...[
+                        const SizedBox(height: 20),
+                        GlassCopy('已保存  ·  ${items.length}', heading: true),
+                      ],
+                      for (final item in items) ...[
+                        const SizedBox(height: 10),
+                        _recording(item, items, chosen),
+                      ],
+                    ],
                   ],
                 ),
               ),
-            if (pending.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text(
-                '待整理草稿 · ${pending.length}',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              const Text('回听后可保存为成果，或删除不需要的试录。'),
-            ],
-            for (final t in pending)
-              ListTile(
-                leading: const Icon(Icons.restore),
-                title: Text(t.trial ? '麦克风试录草稿' : '未保存的演奏草稿'),
-                subtitle: Text(
-                  '${_date(t.createdAt)} · ${t.durationMs > 0 ? '待回听' : '待恢复'}',
-                ),
-                onTap: () => _open(context, ref, t.id),
-                trailing: IconButton(
-                  tooltip: '删除草稿',
-                  icon: const Icon(Icons.delete_outline),
-                  onPressed: () => _delete(context, ref, t.id, draft: t),
-                ),
-              ),
-            if (items.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              Text(
-                '已保存演奏 · ${items.length}',
-                style: Theme.of(context).textTheme.titleMedium,
-              ),
-              if (_selecting) const Text('选择两条录音，按共同曲目位置对比回听。'),
-            ],
-            for (final r in items)
-              if (_selecting)
-                CheckboxListTile(
-                  key: Key('performance_select_${r.id}'),
-                  title: Text(r.title),
-                  subtitle: Text(
-                    '${_date(r.recordedAt)} · ${r.referenceSpeed.toStringAsFixed(2)}×',
-                  ),
-                  value: _selected.contains(r.id),
-                  onChanged:
-                      !_selected.contains(r.id) &&
-                          items.where((r) => _selected.contains(r.id)).length >=
-                              2
-                      ? null
-                      : (v) => setState(() {
-                          _selected.removeWhere(
-                            (id) => !items.any((r) => r.id == id),
+            ),
+            if (_selecting || (!failed && !busy))
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                child: _selecting
+                    ? FilledButton(
+                        key: const Key('performance_compare_open'),
+                        onPressed: chosen.length == 2 && error == null
+                            ? () => _compare(items)
+                            : null,
+                        child: Text('开始对比（${chosen.length}/2）'),
+                      )
+                    : FilledButton(
+                        key: const Key('performance_takes_prepare'),
+                        onPressed: () async {
+                          await context.push(
+                            Uri(
+                              path: '/performance/prepare',
+                              queryParameters: {'sourceId': sourceId},
+                            ).toString(),
                           );
-                          if (v == true && _selected.length < 2) {
-                            _selected.add(r.id);
-                          } else {
-                            _selected.remove(r.id);
-                          }
-                        }),
-                )
-              else
-                ListTile(
-                  leading: const Icon(Icons.mic),
-                  title: Text(r.title),
-                  subtitle: Text(
-                    '${_date(r.recordedAt)} · ${r.duration.inSeconds} 秒 · ${r.referenceSpeed.toStringAsFixed(2)}×',
-                  ),
-                  onTap: () => _open(context, ref, r.id),
-                  trailing: IconButton(
-                    tooltip: '删除演奏录音',
-                    icon: const Icon(Icons.delete_outline),
-                    onPressed: () => _delete(context, ref, r.id, saved: r),
-                  ),
-                ),
+                          if (mounted) await _refresh();
+                        },
+                        child: Text(empty ? '去准备伴奏' : '再录一遍'),
+                      ),
+              ),
           ],
         ),
       ),
     );
   }
+
+  List<PracticeRecording> _chosen(List<PracticeRecording> items) =>
+      items.where((r) => _selected.contains(r.id)).toList()..sort((a, b) {
+        final order = a.recordedAt.compareTo(b.recordedAt);
+        return order == 0 ? a.id.compareTo(b.id) : order;
+      });
+
+  String? _incompatible(List<PracticeRecording> chosen) {
+    if (chosen.length != 2) return null;
+    try {
+      PerformanceComparison(
+        PerformanceComparisonEntry.fromRecording(chosen.first),
+        PerformanceComparisonEntry.fromRecording(chosen.last),
+      );
+      return null;
+    } on FormatException catch (error) {
+      return error.message;
+    } on Object {
+      return '录音信息不完整，请换一条录音。';
+    }
+  }
+
+  Widget _recording(
+    PracticeRecording r,
+    List<PracticeRecording> items,
+    List<PracticeRecording> chosen,
+  ) {
+    final index = chosen.indexWhere((s) => r.id == s.id);
+    final selected = index >= 0;
+    final locked = _selecting && !selected && chosen.length == 2;
+    return Opacity(
+      opacity: locked ? .55 : 1,
+      child: GlassRow(
+        r.title,
+        key: Key(
+          _selecting
+              ? 'performance_select_${r.id}'
+              : 'performance_review_${r.id}',
+        ),
+        selected: selected,
+        detail:
+            '${_date(r.recordedAt)}  ·  ${_duration(r.duration.inMilliseconds)}  ·  ${r.referenceSpeed.toStringAsFixed(2)}×',
+        onTap: locked
+            ? null
+            : () {
+                if (!_selecting) {
+                  _open(context, ref, r.id);
+                  return;
+                }
+                setState(() {
+                  _selected.removeWhere((id) => !items.any((s) => s.id == id));
+                  if (selected) {
+                    _selected.remove(r.id);
+                  } else if (_selected.length < 2) {
+                    _selected.add(r.id);
+                  }
+                });
+              },
+        trailing: _selecting
+            ? selected
+                  ? CircleAvatar(
+                      backgroundColor: StageGlass.ink,
+                      foregroundColor: Colors.white,
+                      radius: 18,
+                      child: Text(index == 0 ? 'A' : 'B'),
+                    )
+                  : const Icon(Icons.radio_button_unchecked)
+            : IconButton(
+                tooltip: '删除演奏录音',
+                icon: const Icon(Icons.delete_outline_rounded),
+                onPressed: () => _delete(context, ref, r.id, saved: r),
+              ),
+      ),
+    );
+  }
 }
+
+String _duration(int ms) =>
+    '${ms ~/ 60000}:${(ms ~/ 1000 % 60).toString().padLeft(2, '0')}';
 
 String _date(DateTime date) {
   final d = date.toLocal();

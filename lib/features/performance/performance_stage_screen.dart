@@ -5,6 +5,9 @@ import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+
+import 'presentation/light_glass.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -32,14 +35,16 @@ class PerformanceStageRouteScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (!kDebugMode || !Platform.isAndroid) {
-      return const Scaffold(body: Center(child: Text('演奏舞台当前在 Android 测试版开放')));
+      return const GlassPage(
+        body: Center(child: Text('演奏舞台当前在 Android 测试版开放')),
+      );
     }
     return ref
         .watch(performanceBackingProvider(sourceId))
         .when(
           loading: () =>
-              const Scaffold(body: Center(child: CircularProgressIndicator())),
-          error: (e, _) => Scaffold(
+              const GlassPage(body: Center(child: CircularProgressIndicator())),
+          error: (e, _) => GlassPage(
             appBar: AppBar(title: const Text('演奏空间')),
             body: Padding(
               padding: const EdgeInsets.all(24),
@@ -65,6 +70,8 @@ class _PerformanceStageScreenState extends ConsumerState<PerformanceStageScreen>
   late final PerformanceStageController _stage;
   late final PerformanceCaptureController _capture;
   bool _allowPop = false, _leaving = false, _motion = true, _showChords = true;
+  bool _opening = false, _trial = false;
+  String? _reviewAfterTrial;
   double? _drag;
   VideoChordPlayback? _chords;
   List<AlgorithmTaskRecord>? _tasks;
@@ -94,7 +101,30 @@ class _PerformanceStageScreenState extends ConsumerState<PerformanceStageScreen>
   }
 
   void _captureChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    if (_capture.recording && _capture.draft?.trial == true) {
+      _reviewAfterTrial = _capture.draft?.id;
+    }
+    setState(() {});
+    final draft = _capture.draft;
+    if (_capture.active || draft == null || _reviewAfterTrial != draft.id) {
+      return;
+    }
+    _reviewAfterTrial = null;
+    if (_capture.error != null ||
+        !const {'trial', 'stopped'}.contains(draft.reason)) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          !_leaving &&
+          !_opening &&
+          _capture.draft?.id == draft.id &&
+          ModalRoute.of(context)?.isCurrent == true &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(_reviewDraft());
+      }
+    });
   }
 
   Future<void> _suspend() async {
@@ -104,59 +134,117 @@ class _PerformanceStageScreenState extends ConsumerState<PerformanceStageScreen>
 
   Future<void> _reviewDraft() async {
     final draft = _capture.draft;
-    if (draft == null || _capture.active) return;
-    await _stage.suspend();
-    if (!mounted) return;
-    await context.push(
-      Uri(
-        path: '/performance/review',
-        queryParameters: {'takeId': draft.id},
-      ).toString(),
-    );
-    _stage.resume();
-    _capture.resume();
-    await _capture.refreshDraft();
+    if (draft == null) return;
+    await _visit('/performance/review', {'takeId': draft.id});
   }
 
-  Future<void> _history() async {
-    if (_capture.active) return;
-    await _stage.suspend();
-    if (!mounted) return;
-    await context.push(
-      Uri(
-        path: '/performance/takes',
-        queryParameters: {'sourceId': widget.backing.source.id},
-      ).toString(),
-    );
-    _stage.resume();
-    _capture.resume();
-    await _capture.refreshDraft();
+  Future<void> _history() =>
+      _visit('/performance/takes', {'sourceId': widget.backing.source.id});
+
+  Future<void> _visit(String path, Map<String, String> args) async {
+    if (_capture.active || _leaving || _opening) return;
+    setState(() => _opening = true);
+    try {
+      await _stage.suspend();
+      if (!mounted || _leaving) return;
+      await context.push(Uri(path: path, queryParameters: args).toString());
+    } finally {
+      if (mounted && !_leaving) {
+        if (WidgetsBinding.instance.lifecycleState ==
+            AppLifecycleState.resumed) {
+          _stage.resume();
+          _capture.resume();
+        }
+        await _capture.refreshDraft();
+        if (mounted) setState(() => _opening = false);
+      }
+    }
   }
 
   Future<void> _record(bool trial) async {
-    final yes = await showPerformanceDialog<bool>(
-      context: context,
-      builder: (c) => AlertDialog(
-        title: Text(trial ? '先试录 3 秒' : '录一遍演奏'),
-        content: Text(
-          trial
-              ? '建议戴耳机。试录只录麦克风，不播放伴奏；听后确认输入是否正常。'
-              : '建议戴耳机，伴奏外放可能被再次录入。三秒倒计时后，从所选伴奏区间开头录制。暂停、后台或音频设备变化会结束本条录音。',
+    if (_leaving || _opening || _capture.active || _capture.draft != null) {
+      return;
+    }
+    setState(() => _opening = true);
+    try {
+      if (_stage.playing) await _stage.pause();
+      if (!mounted || _leaving) return;
+      final selection = await showPerformanceDialog<bool>(
+        context: context,
+        builder: (c) => Dialog.fullscreen(
+          child: GlassPage(
+            appBar: AppBar(
+              title: Text(trial ? '麦克风试录' : '录制前准备'),
+              leading: BackButton(onPressed: () => Navigator.pop(c)),
+            ),
+            body: GlassScroll(
+              footer: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  FilledButton(
+                    onPressed: () => Navigator.pop(c, trial),
+                    child: const Text('开始'),
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: const Text('返回舞台'),
+                  ),
+                ],
+              ),
+              children: [
+                const GlassCopy('建议戴上耳机'),
+                const SizedBox(height: 14),
+                GlassRow(
+                  widget.backing.source.title,
+                  detail: trial
+                      ? '只录麦克风，不播放伴奏'
+                      : '从 ${formatPracticeTimecode(Duration(milliseconds: widget.backing.candidate.binding.startMs))} 开始   ·   ${widget.backing.preset.speed.toStringAsFixed(2)}×',
+                  large: true,
+                ),
+                const SizedBox(height: 12),
+                GlassPanel(
+                  child: Column(
+                    children: [
+                      GlassCopy(
+                        trial ? '先试录 3 秒' : '先检查，再录一遍',
+                        heading: true,
+                        center: true,
+                      ),
+                      const SizedBox(height: 8),
+                      GlassCopy(
+                        trial ? '倒计时后开始，试录结束后可回听检查音量。' : '耳机可减少伴奏串入麦克风。',
+                        center: true,
+                      ),
+                    ],
+                  ),
+                ),
+                if (!trial) ...[
+                  const SizedBox(height: 12),
+                  GlassRow(
+                    '麦克风试录 3 秒',
+                    detail: '仅录麦克风，不播放伴奏',
+                    onTap: () => Navigator.pop(c, true),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                GlassRow(
+                  trial ? '试录不会计入练习' : '正式录制如何开始',
+                  detail: trial ? '试录仅供检查，听完可丢弃。' : '点下方开始，倒数 3 秒后从所选伴奏区间开头录制。',
+                ),
+                const SizedBox(height: 12),
+                const GlassRow('中断会结束当前录音', detail: '切到后台或切换音频设备时会保留已录内容。'),
+              ],
+            ),
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(c, false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(c, true),
-            child: const Text('开始'),
-          ),
-        ],
-      ),
-    );
-    if (yes != true || !mounted) return;
-    await _capture.begin(trial: trial);
+      );
+      if (selection == null || !mounted || _leaving) return;
+      _trial = selection;
+      await _capture.begin(trial: selection);
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
   }
 
   PageRoute<dynamic>? _route;
@@ -244,56 +332,71 @@ class _PerformanceStageScreenState extends ConsumerState<PerformanceStageScreen>
     });
   }
 
-  Future<void> _settings() async => showModalBottomSheet<void>(
-    context: context,
-    useSafeArea: true,
-    isScrollControlled: true,
-    builder: (context) => AnimatedBuilder(
-      animation: _stage,
-      builder: (context, _) => SingleChildScrollView(
-        child: Padding(
-          padding: const EdgeInsets.all(20),
-          child: StatefulBuilder(
-            builder: (context, update) => Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text('舞台设置', style: Theme.of(context).textTheme.titleLarge),
-                SwitchListTile(
-                  title: const Text('舞台动效'),
-                  subtitle: const Text('系统减弱动画时仅保留静态舞台'),
-                  value: _motion,
-                  onChanged: (v) {
-                    setState(() => _motion = v);
-                    update(() {});
-                  },
-                ),
-                SwitchListTile(
-                  title: const Text('和弦提示'),
-                  value: _showChords,
-                  onChanged: (v) {
-                    setState(() => _showChords = v);
-                    update(() {});
-                  },
-                ),
-                const Text('伴奏音量'),
-                Slider(
-                  key: const Key('stage_master'),
-                  value: _stage.master,
-                  onChanged: _stage.busy
-                      ? null
-                      : (v) => unawaited(_stage.setMaster(v)),
-                ),
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('完成'),
-                ),
-              ],
+  Future<void> _settings() async => showGlassSheet<void>(
+    context,
+    (sheet) => StatefulBuilder(
+      builder: (context, refresh) => AnimatedBuilder(
+        animation: _stage,
+        builder: (context, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const GlassCopy('舞台设置', heading: true),
+            const SizedBox(height: 14),
+            GlassPanel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text('伴奏音量   ${(_stage.master * 100).round()}%'),
+                  Slider(
+                    key: const Key('stage_master'),
+                    value: _stage.master,
+                    onChanged: _stage.busy
+                        ? null
+                        : (v) => unawaited(_stage.setMaster(v)),
+                  ),
+                ],
+              ),
             ),
-          ),
+            const SizedBox(height: 10),
+            GlassPanel(
+              selected: _showChords,
+              padding: EdgeInsets.zero,
+              child: SwitchListTile(
+                title: const Text('和弦提示'),
+                subtitle: const Text('随伴奏滚动'),
+                value: _showChords,
+                onChanged: (v) {
+                  setState(() => _showChords = v);
+                  refresh(() {});
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
+            GlassPanel(
+              selected: _motion,
+              padding: EdgeInsets.zero,
+              child: SwitchListTile(
+                title: const Text('舞台动效'),
+                subtitle: const Text('音响随伴奏电平变化，系统减弱动画时保持静止'),
+                value: _motion,
+                onChanged: (v) {
+                  setState(() => _motion = v);
+                  refresh(() {});
+                },
+              ),
+            ),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: () => Navigator.pop(sheet),
+              child: const Text('完成'),
+            ),
+          ],
         ),
       ),
     ),
   );
+
   void _readChords(List<AlgorithmTaskRecord> tasks) {
     if (identical(tasks, _tasks)) return;
     _tasks = tasks;
@@ -364,381 +467,357 @@ class _PerformanceStageScreenState extends ConsumerState<PerformanceStageScreen>
   @override
   Widget build(BuildContext context) {
     _readChords(ref.watch(algorithmTasksProvider).asData?.value ?? const []);
+    final locked = _capture.active || _leaving || _opening;
     return PopScope(
       canPop: _allowPop,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) unawaited(_leave());
       },
-      child: Scaffold(
+      child: GlassPage(
         appBar: AppBar(
-          title: const Text('演奏空间'),
+          title: Text(_capture.active && _trial ? '麦克风试录' : '演奏空间'),
           leading: BackButton(onPressed: _leaving ? null : _leave),
           actions: [
             IconButton(
               tooltip: '演奏录音',
-              icon: const Icon(Icons.library_music_outlined),
-              onPressed: _capture.active ? null : _history,
+              icon: const Icon(Icons.headphones_outlined),
+              onPressed: locked ? null : _history,
             ),
             IconButton(
               tooltip: '舞台设置',
-              onPressed: _capture.active ? null : _settings,
-              icon: const Icon(Icons.tune),
+              onPressed: locked ? null : _settings,
+              icon: const Icon(Icons.tune_rounded),
             ),
+            const SizedBox(width: 6),
           ],
         ),
-        body: SafeArea(
-          child: AnimatedBuilder(
-            animation: _stage,
-            builder: (context, _) => LayoutBuilder(
-              builder: (context, constraints) {
-                final compact =
-                    constraints.maxHeight < 520 ||
-                    MediaQuery.textScalerOf(context).scale(14) > 20;
-                final colors = Theme.of(context).colorScheme;
-                final motion =
-                    _motion &&
-                    !MediaQuery.disableAnimationsOf(context) &&
-                    _stage.playing;
-                final position =
-                    widget.backing.candidate.binding.startMs +
-                    _stage.positionMs;
-                final content = Column(
-                  children: [
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
-                        vertical: 8,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              widget.backing.source.title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                          ),
-                          Text(
-                            '${widget.backing.preset.speed.toStringAsFixed(2)}×',
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (!compact && _showChords && _chords != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: ScrollingChordLane(
-                          playback: _chords!,
-                          positionMs: position,
-                          playing: _stage.playing,
-                          onSeek: (ms) => unawaited(
-                            _stage.seek(
-                              ms - widget.backing.candidate.binding.startMs,
-                            ),
-                          ),
-                          enabled:
-                              !_stage.busy &&
-                              !_capture.active &&
-                              position >= _chords!.binding.startMs &&
-                              position < _chords!.binding.endMs,
-                        ),
-                      ),
-                    _StageFlex(
-                      tiny: constraints.maxHeight < 600,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(24),
-                            color: colors.surfaceContainerLow,
-                          ),
-                          child: LayoutBuilder(
-                            builder: (context, size) => Stack(
-                              alignment: Alignment.center,
-                              children: [
-                                Positioned(
-                                  left: size.maxWidth * .08,
-                                  right: size.maxWidth * .08,
-                                  bottom: 12,
-                                  child: Container(
-                                    height: compact ? 34 : 70,
-                                    decoration: BoxDecoration(
-                                      borderRadius: const BorderRadius.all(
-                                        Radius.elliptical(180, 40),
-                                      ),
-                                      color: colors.primary.withValues(
-                                        alpha: .08,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                                FittedBox(
-                                  fit: BoxFit.scaleDown,
-                                  child: SizedBox(
-                                    width: size.maxWidth,
-                                    height: compact ? 100 : 180,
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceEvenly,
-                                      children: [
-                                        StageSpeaker(
-                                          key: const Key('stage_left_speaker'),
-                                          level: motion ? _stage.leftMotion : 0,
-                                          peak: _stage.leftPeak,
-                                          enabled: motion,
-                                          label: '左音响',
-                                          compact: compact,
-                                        ),
-                                        Flexible(
-                                          child: PerformanceCharacterSlot(
-                                            phase: _stage.phase,
-                                            compact: compact,
-                                          ),
-                                        ),
-                                        StageSpeaker(
-                                          key: const Key('stage_right_speaker'),
-                                          level: motion
-                                              ? _stage.rightMotion
-                                              : 0,
-                                          peak: _stage.rightPeak,
-                                          enabled: motion,
-                                          label: '右音响',
-                                          compact: compact,
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                      child: Text(
-                        _status(_stage.phase),
-                        key: const Key('stage_status'),
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 2,
-                      ),
-                      child: Text(
-                        _capture.active && _capture.draft?.trial == true
-                            ? '音响跟随伴奏 · 麦克风试录不播放伴奏'
-                            : !_motion ||
-                                  MediaQuery.disableAnimationsOf(context)
-                            ? '音响跟随伴奏 · 动效已关闭'
-                            : _stage.systemMuted || _stage.master == 0
-                            ? '音响跟随伴奏 · 伴奏或系统音量已静音'
-                            : _stage.meterUnavailable
-                            ? '伴奏电平暂未收到，音响保持静止'
-                            : '音响跟随伴奏电平，不跟随麦克风录音',
-                        key: const Key('stage_speaker_source'),
-                        style: Theme.of(context).textTheme.bodySmall,
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                    if (_stage.error != null)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
+        body: AnimatedBuilder(
+          animation: _stage,
+          builder: (context, _) => LayoutBuilder(
+            builder: (context, box) {
+              final compact =
+                  box.maxHeight < 570 ||
+                  MediaQuery.textScalerOf(context).scale(14) > 20;
+              final motion =
+                  _motion &&
+                  !MediaQuery.disableAnimationsOf(context) &&
+                  _stage.playing;
+              final c = widget.backing.candidate;
+              final from = c.binding.startMs;
+              final position = from + (_drag?.round() ?? _stage.positionMs);
+              final chords = _chords;
+              final showChords = _showChords && chords != null;
+              final enabled = !_stage.busy && !locked;
+              final trial = _trial && _capture.active;
+              final status = switch (_capture.phase) {
+                PerformanceCapturePhase.idle =>
+                  _capture.draft == null ? _status(_stage.phase) : '有一条录音待处理',
+                PerformanceCapturePhase.checking => '正在检查麦克风与空间…',
+                PerformanceCapturePhase.countdown =>
+                  '${_capture.countdown} · 准备好上台',
+                PerformanceCapturePhase.recording =>
+                  trial
+                      ? '试录中 · ${_capture.elapsedMs ~/ 1000} / 3 秒'
+                      : '正在录音 · ${_capture.elapsedMs ~/ 1000} 秒',
+                PerformanceCapturePhase.finalizing => '正在保留录音…',
+              };
+              final speakerHint = trial
+                  ? '音响跟随伴奏 · 麦克风试录不播放伴奏'
+                  : !_motion || MediaQuery.disableAnimationsOf(context)
+                  ? '音响跟随伴奏 · 动效已关闭'
+                  : _stage.systemMuted || _stage.master == 0
+                  ? '音响跟随伴奏 · 伴奏或系统音量已静音'
+                  : _stage.meterUnavailable
+                  ? '伴奏电平暂未收到，音响保持静止'
+                  : '音响跟随伴奏电平，不跟随麦克风录音';
+              final stageHeight = (box.maxHeight - (showChords ? 455 : 362))
+                  .clamp(
+                    compact ? 150.0 : 190.0,
+                    math.min(344.0, math.max(190.0, box.maxWidth * .84)),
+                  );
+              return GlassScroll(
+                footer: _actions(enabled),
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
                         child: Text(
-                          _stage.error!,
-                          style: TextStyle(color: colors.error),
-                          maxLines: 2,
+                          widget.backing.source.title,
+                          maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.titleLarge,
                         ),
                       ),
-                    if (_stage.statisticsError != null)
-                      TextButton(
-                        onPressed: _stage.retryStatistics,
-                        child: Text(_stage.statisticsError!),
+                      const SizedBox(width: 12),
+                      Text(
+                        '${widget.backing.preset.speed.toStringAsFixed(2)}×',
+                        style: Theme.of(context).textTheme.titleMedium,
                       ),
-                    if (_stage.meterUnavailable && !compact)
-                      const Text('音响电平暂不可用，舞台保持静止'),
-                    if (_stage.busy) const LinearProgressIndicator(),
-                    Slider(
-                      key: const Key('stage_position'),
-                      value: (_drag ?? _stage.positionMs.toDouble()).clamp(
-                        0,
-                        _stage.durationMs.toDouble(),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  GlassCopy(
+                    '${c.wholeSong ? '整曲' : '片段'} · ${formatPracticeTimecode(Duration(milliseconds: from))} – ${formatPracticeTimecode(Duration(milliseconds: c.binding.endMs))}',
+                  ),
+                  if (showChords) ...[
+                    const SizedBox(height: 10),
+                    GlassPanel(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
                       ),
-                      min: 0,
-                      max: _stage.durationMs.toDouble(),
-                      onChanged: _stage.busy || _leaving || _capture.active
-                          ? null
-                          : (v) => setState(() => _drag = v),
-                      onChangeEnd: (v) {
-                        setState(() => _drag = null);
-                        unawaited(_stage.seek(v.round()));
-                      },
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 24),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            formatPracticeTimecode(
-                              Duration(milliseconds: position),
-                            ),
-                          ),
-                          Text(
-                            formatPracticeTimecode(
-                              Duration(
-                                milliseconds:
-                                    widget.backing.candidate.binding.endMs,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Semantics(
-                            container: true,
-                            liveRegion: _capture.active,
-                            child: _capture.active
-                                ? Text(switch (_capture.phase) {
-                                    PerformanceCapturePhase.checking =>
-                                      '正在检查麦克风与空间…',
-                                    PerformanceCapturePhase.countdown =>
-                                      '${_capture.countdown} · 准备好上台',
-                                    PerformanceCapturePhase.recording =>
-                                      '正在录音 · ${_capture.elapsedMs ~/ 1000} 秒',
-                                    PerformanceCapturePhase.finalizing =>
-                                      '正在保留录音…',
-                                    PerformanceCapturePhase.idle => '',
-                                  }, key: const Key('stage_capture_status'))
-                                : const SizedBox.shrink(),
-                          ),
-                          if (_capture.error != null)
-                            Text(
-                              _capture.error!,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          if (_capture.permanentlyDenied)
-                            TextButton(
-                              onPressed: () => ref
-                                  .read(practiceAudioRecorderProvider)
-                                  .openAppSettings(),
-                              child: const Text('打开麦克风设置'),
-                            ),
-                          Wrap(
-                            alignment: WrapAlignment.center,
-                            spacing: 12,
-                            children: [
-                              if (_capture.recording)
-                                FilledButton.icon(
-                                  key: const Key('stage_capture_stop'),
-                                  onPressed: _capture.stop,
-                                  icon: const Icon(Icons.stop),
-                                  label: const Text('结束录音'),
-                                )
-                              else if (_capture.active)
-                                TextButton(
-                                  onPressed:
-                                      _capture.phase ==
-                                          PerformanceCapturePhase.finalizing
-                                      ? null
-                                      : _capture.stop,
-                                  child: const Text('取消准备'),
-                                )
-                              else if (_capture.draft != null)
-                                OutlinedButton.icon(
-                                  key: const Key('stage_capture_review'),
-                                  onPressed: _reviewDraft,
-                                  icon: const Icon(Icons.headphones),
-                                  label: const Text('回听未保存录音'),
-                                )
-                              else ...[
-                                TextButton.icon(
-                                  key: const Key('stage_capture_trial'),
-                                  onPressed:
-                                      _capture.loading ||
-                                          _leaving ||
-                                          _stage.busy
-                                      ? null
-                                      : () => _record(true),
-                                  icon: const Icon(Icons.mic_none),
-                                  label: const Text('麦克风试录'),
-                                ),
-                                OutlinedButton.icon(
-                                  key: const Key('stage_capture_start'),
-                                  onPressed:
-                                      _capture.loading ||
-                                          _leaving ||
-                                          _stage.busy
-                                      ? null
-                                      : () => _record(false),
-                                  icon: const Icon(Icons.mic),
-                                  label: const Text('录一遍'),
-                                ),
-                              ],
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          IconButton(
-                            tooltip: '从头演奏',
-                            onPressed:
-                                _stage.busy || _leaving || _capture.active
-                                ? null
-                                : () => unawaited(_stage.seek(0)),
-                            icon: const Icon(Icons.replay),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: FilledButton.icon(
-                              key: const Key('stage_play'),
-                              onPressed:
-                                  _stage.busy || _leaving || _capture.active
-                                  ? null
-                                  : () => unawaited(_stage.toggle()),
-                              icon: Icon(
-                                _stage.playing ? Icons.pause : Icons.play_arrow,
-                              ),
-                              label: Text(_stage.playing ? '暂停' : '开始演奏'),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          IconButton(
-                            tooltip: '结束本次演奏',
-                            onPressed: _leaving ? null : _leave,
-                            icon: const Icon(Icons.stop_circle_outlined),
-                          ),
-                        ],
+                      child: ScrollingChordLane(
+                        playback: chords,
+                        positionMs: position,
+                        playing: _stage.playing,
+                        compact: true,
+                        onSeek: (ms) => unawaited(_stage.seek(ms - from)),
+                        enabled:
+                            enabled &&
+                            position >= chords.binding.startMs &&
+                            position < chords.binding.endMs,
                       ),
                     ),
                   ],
-                );
-                return constraints.maxHeight < 600
-                    ? SingleChildScrollView(child: content)
-                    : content;
-              },
-            ),
+                  const SizedBox(height: 12),
+                  GlassPanel(
+                    padding: EdgeInsets.zero,
+                    child: SizedBox(
+                      height: stageHeight.toDouble(),
+                      child: _StageBand(
+                        stage: _stage,
+                        motion: motion,
+                        compact: compact,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Semantics(
+                    liveRegion: _capture.active,
+                    child: Text(
+                      status,
+                      key: Key(
+                        _capture.active
+                            ? 'stage_capture_status'
+                            : 'stage_status',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: _capture.recording
+                            ? const Color(0xffb0233e)
+                            : StageGlass.ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    speakerHint,
+                    key: const Key('stage_speaker_source'),
+                    style: Theme.of(context).textTheme.bodySmall,
+                    textAlign: TextAlign.center,
+                  ),
+                  if (_stage.error != null)
+                    GlassCopy(_stage.error!, error: true),
+                  if (_stage.statisticsError != null)
+                    TextButton(
+                      onPressed: _stage.retryStatistics,
+                      child: Text(_stage.statisticsError!),
+                    ),
+                  if (_stage.busy) const LinearProgressIndicator(),
+                  if (_capture.error != null)
+                    GlassCopy(_capture.error!, error: true),
+                  if (_capture.permanentlyDenied)
+                    TextButton(
+                      onPressed: () => ref
+                          .read(practiceAudioRecorderProvider)
+                          .openAppSettings(),
+                      child: const Text('打开麦克风设置'),
+                    ),
+                  const SizedBox(height: 6),
+                  Slider(
+                    key: const Key('stage_position'),
+                    value: (_drag ?? _stage.positionMs.toDouble()).clamp(
+                      0,
+                      _stage.durationMs.toDouble(),
+                    ),
+                    max: _stage.durationMs.toDouble(),
+                    onChanged: enabled
+                        ? (v) => setState(() => _drag = v)
+                        : null,
+                    onChangeEnd: enabled
+                        ? (v) {
+                            setState(() => _drag = null);
+                            unawaited(_stage.seek(v.round()));
+                          }
+                        : null,
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: GlassCopy(
+                          formatPracticeTimecode(
+                            Duration(milliseconds: position),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: GlassCopy(
+                          formatPracticeTimecode(
+                            Duration(milliseconds: c.binding.endMs),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),
     );
   }
+
+  Widget _actions(bool enabled) {
+    if (_capture.active) {
+      if (_capture.recording) {
+        return FilledButton.icon(
+          key: const Key('stage_capture_stop'),
+          onPressed: _capture.stop,
+          icon: const Icon(Icons.stop_rounded),
+          label: Text(_trial ? '结束试录并回听' : '结束录音'),
+        );
+      }
+      return OutlinedButton(
+        onPressed: _capture.phase == PerformanceCapturePhase.finalizing
+            ? null
+            : _capture.stop,
+        child: Text(
+          _capture.phase == PerformanceCapturePhase.finalizing
+              ? '正在保留录音…'
+              : '取消准备',
+        ),
+      );
+    }
+    final canRecord = enabled && !_capture.loading;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (_capture.draft != null)
+          OutlinedButton(
+            key: const Key('stage_capture_review'),
+            onPressed: enabled ? _reviewDraft : null,
+            child: const Text('回听未保存录音'),
+          )
+        else
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  key: const Key('stage_capture_trial'),
+                  onPressed: canRecord ? () => _record(true) : null,
+                  child: const Text('麦克风试录'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton(
+                  key: const Key('stage_capture_start'),
+                  onPressed: canRecord ? () => _record(false) : null,
+                  child: const Text('录一遍'),
+                ),
+              ),
+            ],
+          ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            IconButton(
+              tooltip: '从头演奏',
+              onPressed: enabled ? () => unawaited(_stage.seek(0)) : null,
+              icon: const Icon(Icons.replay_rounded),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: FilledButton(
+                key: const Key('stage_play'),
+                onPressed: enabled ? () => unawaited(_stage.toggle()) : null,
+                child: Text(
+                  _stage.playing
+                      ? '暂停演奏'
+                      : _stage.phase == PerformanceStagePhase.paused
+                      ? '继续演奏'
+                      : '开始演奏',
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            IconButton(
+              tooltip: '结束本次演奏',
+              onPressed: _leaving ? null : _leave,
+              icon: const Icon(Icons.stop_outlined, size: 30),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _StageBand extends StatelessWidget {
+  const _StageBand({
+    required this.stage,
+    required this.motion,
+    required this.compact,
+  });
+  final PerformanceStageController stage;
+  final bool motion, compact;
+  @override
+  Widget build(BuildContext context) => Stack(
+    fit: StackFit.expand,
+    children: [
+      Positioned(
+        bottom: 14,
+        left: 16,
+        right: 16,
+        child: Container(
+          height: compact ? 15 : 28,
+          decoration: const BoxDecoration(
+            color: Color(0xffe8e5ef),
+            borderRadius: BorderRadius.all(Radius.elliptical(200, 24)),
+          ),
+        ),
+      ),
+      const Positioned(left: 16, top: 12, child: GlassCopy('伙伴合奏')),
+      Positioned.fill(
+        top: 18,
+        bottom: compact ? 19 : 30,
+        left: 54,
+        right: 54,
+        child: RepaintBoundary(
+          child: PerformanceCharacterSlot(phase: stage.phase, compact: compact),
+        ),
+      ),
+      for (final left in [true, false])
+        Positioned(
+          left: left ? 14 : null,
+          right: left ? null : 14,
+          bottom: compact ? 25 : 43,
+          child: StageSpeaker(
+            key: Key(left ? 'stage_left_speaker' : 'stage_right_speaker'),
+            level: motion ? (left ? stage.leftMotion : stage.rightMotion) : 0,
+            peak: left ? stage.leftPeak : stage.rightPeak,
+            enabled: motion,
+            label: left ? '左音响' : '右音响',
+            compact: compact,
+          ),
+        ),
+    ],
+  );
 }
 
 String _status(PerformanceStagePhase phase) => switch (phase) {
@@ -759,39 +838,15 @@ class PerformanceCharacterSlot extends StatelessWidget {
   final PerformanceStagePhase phase;
   final bool compact;
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Semantics(
-      label: '乐队伙伴舞台席位，${_status(phase)}',
-      child: Padding(
-        padding: const EdgeInsets.all(8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: compact ? 64 : 116,
-              height: compact ? 64 : 116,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: colors.primaryContainer.withValues(alpha: .55),
-              ),
-              child: Icon(
-                phase == PerformanceStagePhase.finished
-                    ? Icons.celebration_outlined
-                    : Icons.auto_awesome,
-                size: compact ? 28 : 44,
-                color: colors.primary,
-              ),
-            ),
-            if (!compact) ...[
-              const SizedBox(height: 12),
-              Text('伙伴席位', style: Theme.of(context).textTheme.titleSmall),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => Semantics(
+    label: '抱琴的黑脸琵鹭，${_status(phase)}',
+    image: true,
+    child: const Image(
+      image: AssetImage('assets/practice/stage-player.png'),
+      excludeFromSemantics: true,
+      fit: BoxFit.contain,
+    ),
+  );
 }
 
 class StageSpeaker extends StatefulWidget {
@@ -856,16 +911,16 @@ class _StageSpeakerState extends State<StageSpeaker>
           // A slow visual carrier simulates a moving cone; amplitude comes only from real PCM energy.
           final wave = v > 0 ? math.sin(_vibration.value * 2 * math.pi) : 0.0;
           return Container(
-            width: widget.compact ? 52 : 70,
-            height: widget.compact ? 84 : 128,
-            padding: const EdgeInsets.all(9),
+            width: widget.compact ? 36 : 46,
+            height: widget.compact ? 75 : 110,
+            padding: const EdgeInsets.all(7),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(12),
-              color: colors.surfaceContainerHighest,
+              color: const Color(0xffe6e4df),
               boxShadow: v > 0
                   ? [
                       BoxShadow(
-                        color: colors.primary.withValues(alpha: v * .24),
+                        color: StageGlass.violet.withValues(alpha: v * .52),
                         blurRadius: 12 + v * 18,
                       ),
                     ]
@@ -879,7 +934,7 @@ class _StageSpeakerState extends State<StageSpeaker>
                   height: 12,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: colors.onSurfaceVariant,
+                    color: StageGlass.ink,
                   ),
                 ),
                 Transform.translate(
@@ -888,19 +943,19 @@ class _StageSpeakerState extends State<StageSpeaker>
                     key: ValueKey('${widget.label}_cone'),
                     scale: 1 + wave * v * .12,
                     child: Container(
-                      width: widget.compact ? 28 : 45,
-                      height: widget.compact ? 28 : 45,
+                      width: widget.compact ? 22 : 32,
+                      height: widget.compact ? 22 : 32,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: colors.onSurfaceVariant.withValues(alpha: .85),
+                        color: StageGlass.ink,
                       ),
                       child: Center(
                         child: Container(
-                          width: widget.compact ? 10 : 16,
-                          height: widget.compact ? 10 : 16,
+                          width: widget.compact ? 9 : 13,
+                          height: widget.compact ? 9 : 13,
                           decoration: BoxDecoration(
                             shape: BoxShape.circle,
-                            color: colors.surfaceContainerHighest,
+                            color: StageGlass.lime,
                           ),
                         ),
                       ),
@@ -915,10 +970,10 @@ class _StageSpeakerState extends State<StageSpeaker>
                     child: LinearProgressIndicator(
                       key: ValueKey('${widget.label}_meter'),
                       value: v,
-                      backgroundColor: colors.primary.withValues(alpha: .12),
+                      backgroundColor: StageGlass.violet.withValues(alpha: .6),
                       color: widget.peak >= .99 && widget.enabled
                           ? colors.error
-                          : colors.primary,
+                          : StageGlass.violet,
                     ),
                   ),
                 ),
@@ -929,13 +984,4 @@ class _StageSpeakerState extends State<StageSpeaker>
       ),
     );
   }
-}
-
-class _StageFlex extends StatelessWidget {
-  const _StageFlex({required this.tiny, required this.child});
-  final bool tiny;
-  final Widget child;
-  @override
-  Widget build(BuildContext context) =>
-      tiny ? SizedBox(height: 110, child: child) : Expanded(child: child);
 }

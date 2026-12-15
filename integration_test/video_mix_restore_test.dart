@@ -9,9 +9,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+
+import 'support/practice_screen_capture.dart';
+
 import 'package:guitar_pal/core/database/app_database.dart';
 import 'package:guitar_pal/core/database/database_providers.dart';
-import 'package:guitar_pal/domain/practice_source/practice_source.dart' as domain;
+import 'package:guitar_pal/domain/practice_source/practice_source.dart'
+    as domain;
 import 'package:guitar_pal/domain/practice_segment/practice_segment.dart'
     as segments;
 import 'package:guitar_pal/features/audio_tools/algorithm_providers.dart';
@@ -32,6 +36,7 @@ import 'support/video_analysis_fixture.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
   testWidgets(
     'offline video reopens restore six-track controls, preserve segment intent and remember original audio',
     (tester) async {
@@ -168,6 +173,7 @@ void main() {
               algorithmStemStoreProvider.overrideWithValue(store),
             ],
             child: MaterialApp(
+              debugShowCheckedModeBanner: false,
               home: Builder(
                 builder: (context) => Scaffold(
                   body: TextButton(
@@ -225,7 +231,7 @@ void main() {
         }
 
         Future<void> leave() async {
-          await tester.pageBack();
+          await tester.tap(find.byTooltip('返回').first);
           await _until(
             tester,
             () => find.byType(LocalVideoPlayerScreen).evaluate().isEmpty,
@@ -233,16 +239,52 @@ void main() {
           await tester.pumpAndSettle();
         }
 
+        Future<void> showMixer() async {
+          await _tap(tester, find.byKey(const Key('video_open_mixer')));
+          await _until(
+            tester,
+            () => find
+                .byKey(const Key('video_stem_pan_guitar'))
+                .evaluate()
+                .isNotEmpty,
+          );
+          await tester.pump(const Duration(milliseconds: 380));
+        }
+
+        Future<void> closeMixer() async {
+          await tester.binding.handlePopRoute();
+          await tester.pump(const Duration(milliseconds: 400));
+        }
+
         var controller = await open(stems: true);
+        await capturePracticeScreen(tester, 'studio-mix');
+        await _tap(tester, find.byKey(const Key('practice_orientation')));
+        await _until(
+          tester,
+          () => find
+              .byKey(const Key('practice_layout_handle'))
+              .evaluate()
+              .isNotEmpty,
+        );
+        await capturePracticeScreen(tester, 'studio-land-mix');
+        await _tap(tester, find.byKey(const Key('practice_orientation')));
+        await _until(
+          tester,
+          () => find
+              .byKey(const Key('practice_layout_handle'))
+              .evaluate()
+              .isEmpty,
+        );
+        await tester.pump(const Duration(milliseconds: 420));
         await _tap(tester, find.byKey(const Key('practice_section_2')));
         await _until(
           tester,
-          () => find.text('开始录音后会切到视频原声。').evaluate().isNotEmpty,
+          () => find.text('录音时使用视频原声，请佩戴耳机。').evaluate().isNotEmpty,
         );
         await _tap(tester, find.byKey(const Key('practice_recording_start')));
         await _until(tester, () => !controller.stemsLoaded);
-        expect(find.text('录音使用视频原声'), findsOneWidget);
-        await _tap(tester, find.text('取消'));
+        expect(find.text('录音时使用视频原声，请佩戴耳机。'), findsOneWidget);
+        await _tap(tester, find.byKey(const Key('practice_recording_cancel')));
         final positionBeforeMixRestore = controller.position;
         await _tap(
           tester,
@@ -267,8 +309,13 @@ void main() {
         );
         expect(network, 0);
         await _tap(tester, find.byKey(const Key('practice_section_1')));
-        expect(find.byKey(const Key('video_stem_volume_guitar')), findsNothing);
-        await _tap(tester, find.text('分轨控制'));
+        await _until(
+          tester,
+          () => find
+              .byKey(const Key('video_stem_controls'))
+              .evaluate()
+              .isNotEmpty,
+        );
         await _until(
           tester,
           () => find
@@ -282,6 +329,7 @@ void main() {
               .value,
           .25,
         );
+        await showMixer();
         tester
             .widget<Slider>(find.byKey(const Key('video_stem_pan_guitar')))
             .onChanged!(-.4);
@@ -299,6 +347,7 @@ void main() {
           (await preferences.load(sourceId))!.controls['guitar']!.pan,
           -.4,
         );
+        await closeMixer();
         await _tap(tester, find.text('服务器处理详情'));
         await _until(
           tester,
@@ -319,11 +368,13 @@ void main() {
         await _tap(tester, find.byKey(const Key('video_stem_mute_guitar')));
         await _until(
           tester,
-          () => tester
-              .widget<FilterChip>(
-                find.byKey(const Key('video_stem_mute_guitar')),
+          () => find
+              .descendant(
+                of: find.byKey(const Key('video_stem_mute_guitar')),
+                matching: find.text('已静音'),
               )
-              .selected,
+              .evaluate()
+              .isNotEmpty,
         );
         expect(
           (await preferences.load(sourceId))!.controls['guitar']!.muted,
@@ -331,7 +382,13 @@ void main() {
         );
         await leave();
         controller = await open(stems: true);
-        await _tap(tester, find.text('分轨控制'));
+        await _until(
+          tester,
+          () => find
+              .byKey(const Key('video_stem_controls'))
+              .evaluate()
+              .isNotEmpty,
+        );
         await _until(
           tester,
           () => find
@@ -340,19 +397,20 @@ void main() {
               .isNotEmpty,
         );
         expect(
-          tester
-              .widget<FilterChip>(
-                find.byKey(const Key('video_stem_mute_guitar')),
-              )
-              .selected,
-          isTrue,
+          find.descendant(
+            of: find.byKey(const Key('video_stem_mute_guitar')),
+            matching: find.text('已静音'),
+          ),
+          findsOneWidget,
         );
+        await showMixer();
         expect(
           tester
               .widget<Slider>(find.byKey(const Key('video_stem_pan_guitar')))
               .value,
           -.4,
         );
+        await closeMixer();
         await _tap(tester, find.byKey(const Key('video_mix_original')));
         await _until(tester, () => !controller.stemsLoaded);
         expect((await preferences.load(sourceId))!.useStems, isFalse);
@@ -365,7 +423,13 @@ void main() {
               controller.stemsLoaded &&
               find.text('正在准备当前视频的音轨…').evaluate().isEmpty,
         );
-        await _tap(tester, find.text('分轨控制'));
+        await _until(
+          tester,
+          () => find
+              .byKey(const Key('video_stem_controls'))
+              .evaluate()
+              .isNotEmpty,
+        );
         await _tap(tester, find.byKey(const Key('video_stem_mute_guitar')));
         await controller.play();
         await _until(tester, () => controller.isPlaying);
@@ -380,7 +444,13 @@ void main() {
         );
         expect(network, 0);
         controller = await open(stems: true);
-        await _tap(tester, find.text('分轨控制'));
+        await _until(
+          tester,
+          () => find
+              .byKey(const Key('video_stem_controls'))
+              .evaluate()
+              .isNotEmpty,
+        );
         await _tap(
           tester,
           find.byKey(const Key('video_change_practice_stems')),
@@ -425,7 +495,13 @@ void main() {
         }
         await leave();
         controller = await open(stems: true);
-        await _tap(tester, find.text('分轨控制'));
+        await _until(
+          tester,
+          () => find
+              .byKey(const Key('video_stem_controls'))
+              .evaluate()
+              .isNotEmpty,
+        );
         await _until(
           tester,
           () => find

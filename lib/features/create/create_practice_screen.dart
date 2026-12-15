@@ -1,303 +1,195 @@
-import 'dart:io';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../core/platform/local_video_gateway.dart';
+import '../../app/practice_design/practice_design.dart';
 import '../inbox/inbox_providers.dart';
-import 'local_video_providers.dart';
 
 class CreatePracticeScreen extends ConsumerStatefulWidget {
   const CreatePracticeScreen({this.returnToPlan = false, super.key});
-
   final bool returnToPlan;
-
   @override
   ConsumerState<CreatePracticeScreen> createState() =>
       _CreatePracticeScreenState();
 }
 
 class _CreatePracticeScreenState extends ConsumerState<CreatePracticeScreen> {
-  final _shareTextController = TextEditingController();
-  String? _validationMessage;
-  bool _isPickingLocalVideo = false;
-  bool _useLink = false;
+  final _text = TextEditingController();
+  String? _validation;
   bool _continuing = false;
-
   @override
   void dispose() {
-    _shareTextController.dispose();
+    _text.dispose();
     super.dispose();
   }
 
-  Future<void> _pasteFromClipboard() async {
-    final data = await Clipboard.getData(Clipboard.kTextPlain);
-    if (!mounted) return;
-
-    final text = data?.text?.trim();
-    if (text == null || text.isEmpty) {
-      setState(() => _validationMessage = '剪贴板中没有可用的文字或链接');
-      return;
-    }
-
-    _shareTextController.text = text;
-    _shareTextController.selection = TextSelection.collapsed(
-      offset: text.length,
-    );
-    setState(() => _validationMessage = null);
-  }
-
-  void _continueWithLink() {
-    if (_continuing || _isPickingLocalVideo) return;
-    final rawText = _shareTextController.text.trim();
-    if (rawText.isEmpty) {
-      setState(() => _validationMessage = '请粘贴分享文字或输入视频链接');
-      return;
-    }
-
-    final item = ref.read(sharedItemParserProvider).parse(rawText);
-    if (item.detectedUri == null) {
-      setState(() => _validationMessage = '没有识别到有效的 http/https 链接');
-      return;
-    }
-
-    final inboxLocation = Uri(
-      path: '/inbox',
-      queryParameters: {
-        'url': item.detectedUri.toString(),
-        if (widget.returnToPlan) 'returnTo': 'plan',
-      },
-    ).toString();
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _continuing = true);
-    context.pushReplacement(inboxLocation, extra: item);
-  }
-
-  Future<void> _pickLocalVideo(LocalVideoPickOrigin origin) async {
-    if (_isPickingLocalVideo) return;
-    if (!Platform.isAndroid) {
-      _showMessage('本地视频导入当前先在 Android 版本开放');
-      return;
-    }
-
-    setState(() => _isPickingLocalVideo = true);
-    final gateway = ref.read(localVideoGatewayProvider);
+  Future<void> _paste() async {
     try {
-      final file = await gateway.pickVideo(origin);
-      if (file == null) return;
-      if (!mounted) {
-        try {
-          await gateway.discardDraft(file.path);
-        } on Object {
-          // The operating system will eventually reclaim an orphaned cache file.
-        }
+      final value = await Clipboard.getData(Clipboard.kTextPlain);
+      if (!mounted) return;
+      final text = value?.text?.trim();
+      if (text == null || text.isEmpty) {
+        setState(() => _validation = '剪贴板中没有可用的文字或链接');
         return;
       }
-      final draft = ref
-          .read(localVideoDraftStoreProvider)
-          .create(origin: origin, file: file);
-      setState(() => _isPickingLocalVideo = false);
-      final location = Uri(
-        path: '/create/local/${Uri.encodeComponent(draft.id)}',
-        queryParameters: {if (widget.returnToPlan) 'returnTo': 'plan'},
-      ).toString();
-      context.push(location);
-    } on PlatformException catch (error) {
-      if (!mounted) return;
-      _showMessage(error.message ?? '无法读取这个视频，请选择其他文件');
-    } on Object catch (error) {
-      if (!mounted) return;
-      debugPrint('Failed to pick a local video: $error');
-      _showMessage('无法读取这个视频，请选择其他文件');
-    } finally {
-      if (mounted && _isPickingLocalVideo) {
-        setState(() => _isPickingLocalVideo = false);
-      }
+      _text.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      setState(() => _validation = null);
+      _resolve();
+    } on PlatformException {
+      if (mounted) setState(() => _validation = '无法读取剪贴板，请直接输入链接。');
     }
   }
 
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message)));
+  void _resolve() {
+    if (_continuing) return;
+    final text = _text.text.trim();
+    final item = ref.read(sharedItemParserProvider).parse(text);
+    if (item.detectedUri == null) {
+      setState(
+        () => _validation = text.isEmpty
+            ? '请粘贴分享文字或输入视频链接'
+            : '没有识别到有效的 http/https 链接',
+      );
+      return;
+    }
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _continuing = true);
+    context.pushReplacement(
+      Uri(
+        path: '/inbox',
+        queryParameters: {
+          'url': item.detectedUri.toString(),
+          if (widget.returnToPlan) 'returnTo': 'plan',
+        },
+      ).toString(),
+      extra: item,
+    );
   }
 
   @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Scaffold(
-      appBar: AppBar(title: const Text('新建练习')),
-      body: SafeArea(
-        child: SingleChildScrollView(
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 600),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    '选择练习内容',
-                    style: Theme.of(context).textTheme.headlineSmall,
+  Widget build(BuildContext context) => PracticePage(
+    scene: PracticeScene.linkImport,
+    footer: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        localImportLink(context, widget.returnToPlan),
+        const SizedBox(height: 12),
+        PracticePill(
+          '识别链接',
+          _continuing ? null : _resolve,
+          key: const Key('create_continue_button'),
+          height: 52,
+          fontSize: 16,
+          arrow: true,
+          color: const Color(0xf224292b),
+        ),
+      ],
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const PracticeHeading('导入曲目'),
+        const SizedBox(height: 32),
+        Text('视频链接', style: practiceText(18, weight: FontWeight.w700)),
+        const SizedBox(height: 10),
+        TextField(
+          key: const Key('create_share_text_field'),
+          controller: _text,
+          textInputAction: TextInputAction.go,
+          keyboardType: TextInputType.url,
+          onSubmitted: (_) => _resolve(),
+          onChanged: (_) => setState(() => _validation = null),
+          decoration: InputDecoration(
+            hintText: '粘贴分享文字或视频链接',
+            prefixIcon: const Icon(Icons.link_rounded),
+            suffixIcon: _text.text.isEmpty
+                ? TextButton(onPressed: _paste, child: const Text('粘贴'))
+                : IconButton(
+                    tooltip: '清空链接',
+                    onPressed: () => setState(() {
+                      _text.clear();
+                      _validation = null;
+                    }),
+                    icon: const Icon(Icons.close_rounded),
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    widget.returnToPlan
-                        ? '保存后会返回新建计划，并自动选中这项练习。'
-                        : '添加歌曲或教程，保存后即可开始练习。',
-                  ),
-                  const SizedBox(height: 20),
-                  SegmentedButton<bool>(
-                    direction:
-                        MediaQuery.sizeOf(context).width < 400 &&
-                            MediaQuery.textScalerOf(context).scale(16) > 22
-                        ? Axis.vertical
-                        : Axis.horizontal,
-                    segments: const [
-                      ButtonSegment(
-                        value: false,
-                        label: Text('本地视频'),
-                        icon: Icon(Icons.video_file_outlined),
-                      ),
-                      ButtonSegment(
-                        value: true,
-                        label: Text('分享链接'),
-                        icon: Icon(Icons.link),
-                      ),
-                    ],
-                    selected: {_useLink},
-                    onSelectionChanged: _isPickingLocalVideo || _continuing
-                        ? null
-                        : (v) {
-                            FocusManager.instance.primaryFocus?.unfocus();
-                            setState(() {
-                              _useLink = v.single;
-                              _validationMessage = null;
-                            });
-                          },
-                  ),
-                  const SizedBox(height: 20),
-                  if (!_useLink) ...[
-                    const Text('导入本地视频后，可使用 A-B 循环、和弦分析、分轨伴奏和演奏空间。'),
-                    const SizedBox(height: 16),
-                    _LocalImportTile(
-                      key: const Key('pick_gallery_video'),
-                      icon: Icons.photo_library_outlined,
-                      title: '从相册选择',
-                      subtitle: '选择一个视频，下一步确认名称',
-                      isLoading: _isPickingLocalVideo,
-                      onTap: () =>
-                          _pickLocalVideo(LocalVideoPickOrigin.gallery),
-                    ),
-                    const SizedBox(height: 10),
-                    _LocalImportTile(
-                      key: const Key('pick_file_video'),
-                      icon: Icons.folder_open_rounded,
-                      title: '从文件导入',
-                      subtitle: '从下载目录、云盘或其他文件位置选择',
-                      isLoading: _isPickingLocalVideo,
-                      onTap: () => _pickLocalVideo(LocalVideoPickOrigin.files),
-                    ),
-                    if (_isPickingLocalVideo)
-                      const Padding(
-                        padding: EdgeInsets.only(top: 12),
-                        child: Text('正在读取视频，请稍候…'),
-                      ),
-                    const SizedBox(height: 16),
-                    Text(
-                      '原视频保留在原位置。分析需在练习页手动开始，不会在导入时上传。',
-                      style: TextStyle(color: colors.onSurfaceVariant),
-                    ),
-                  ] else ...[
-                    const Text(
-                      '粘贴 B站、小红书、YouTube、Instagram 或网页链接，也可以粘贴完整分享文案。不同平台的播放能力有所不同；和弦分析与分轨请使用本地视频。',
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      key: const Key('create_share_text_field'),
-                      controller: _shareTextController,
-                      minLines: 2,
-                      maxLines: 5,
-                      enabled: !_continuing,
-                      keyboardType: TextInputType.url,
-                      textInputAction: TextInputAction.done,
-                      onChanged: (_) {
-                        if (_validationMessage != null) {
-                          setState(() => _validationMessage = null);
-                        }
-                      },
-                      onSubmitted: (_) => _continueWithLink(),
-                      decoration: InputDecoration(
-                        labelText: '分享文字或链接',
-                        hintText: 'https://www.bilibili.com/video/BV…',
-                        errorText: _validationMessage,
-                        alignLabelWithHint: true,
-                        border: const OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      key: const Key('create_paste_button'),
-                      onPressed: _continuing ? null : _pasteFromClipboard,
-                      icon: const Icon(Icons.content_paste_rounded),
-                      label: const Text('从剪贴板粘贴'),
-                    ),
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      key: const Key('create_continue_button'),
-                      onPressed: _continuing ? null : _continueWithLink,
-                      icon: const Icon(Icons.arrow_forward_rounded),
-                      label: const Text('识别并继续'),
-                    ),
-                  ],
-                ],
-              ),
+            errorText: _validation,
+            errorMaxLines: 2,
+            enabledBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(28),
+              borderSide: const BorderSide(color: PracticeColors.outline),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(28),
+              borderSide: const BorderSide(color: PracticeColors.lime),
+            ),
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
             ),
           ),
         ),
-      ),
-    );
-  }
+        const SizedBox(height: 18),
+        PracticeSurface(
+          radius: 32,
+          borderColor: Colors.transparent,
+          color: const Color(0x941b1f28),
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const PracticeSurface(
+                radius: 22,
+                gradient: PracticeColors.cardGradient,
+                borderColor: Color(0x33ffffff),
+                child: SizedBox(
+                  height: 124,
+                  child: Center(
+                    child: Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 40),
+                      child: SongMotif(height: 42),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                'Bilibili · YouTube · Instagram',
+                style: practiceText(17, weight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '支持的链接可在应用内练习。扒谱与分轨仅支持本地视频。',
+                style: practiceText(13, color: PracticeColors.subtle),
+              ),
+              if (widget.returnToPlan) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '保存后会返回新建计划，并自动选中这项练习。',
+                  style: practiceText(13, color: PracticeColors.lime),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    ),
+  );
 }
 
-class _LocalImportTile extends StatelessWidget {
-  const _LocalImportTile({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.isLoading,
-    required this.onTap,
-    super.key,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final bool isLoading;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Card(
-      margin: EdgeInsets.zero,
-      color: colors.surfaceContainerLow,
-      child: ListTile(
-        enabled: !isLoading,
-        onTap: isLoading ? null : onTap,
-        leading: Icon(icon),
-        title: Text(title),
-        subtitle: Text(subtitle),
-        trailing: isLoading
-            ? const SizedBox.square(
-                dimension: 22,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              )
-            : const Icon(Icons.chevron_right_rounded),
-      ),
-    );
-  }
-}
+Widget localImportLink(BuildContext context, bool returnToPlan) => PracticePill(
+  '从本地文件导入',
+  () => context.push(
+    returnToPlan ? '/create/local/pick?returnTo=plan' : '/create/local/pick',
+  ),
+  key: const Key('create_local_file'),
+  height: 48,
+  fontSize: 15,
+  color: const Color(0x99fcfcfc),
+  foreground: PracticeColors.ink,
+  border: Colors.transparent,
+  icon: Icons.file_upload_outlined,
+);

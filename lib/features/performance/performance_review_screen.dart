@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import 'presentation/light_glass.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -33,8 +36,8 @@ class PerformanceReviewRouteScreen extends ConsumerWidget {
       .watch(performanceReviewProvider(takeId))
       .when(
         loading: () =>
-            const Scaffold(body: Center(child: CircularProgressIndicator())),
-        error: (_, _) => Scaffold(
+            const GlassPage(body: Center(child: CircularProgressIndicator())),
+        error: (_, _) => GlassPage(
           appBar: AppBar(title: const Text('演奏回听')),
           body: const Padding(
             padding: EdgeInsets.all(24),
@@ -77,7 +80,10 @@ class _PerformanceReviewScreenState
     _saved = widget.saved != null;
 
     _title = TextEditingController(
-      text: widget.saved?.title ?? '演奏 · ${_date(widget.take.createdAt)}',
+      text:
+          widget.saved?.title ??
+          widget.take.draftTitle ??
+          '演奏 · ${_date(widget.take.createdAt)}',
     );
     _title.addListener(_titleChanged);
     _review = PerformanceReviewController(
@@ -272,12 +278,12 @@ class _PerformanceReviewScreenState
     }
   }
 
-  Future<void> _leave() async {
+  Future<void> _leave({bool keepDraft = false}) async {
     if (_leaving) return;
     _leaving = true;
     await _review.pause();
     if (!mounted) return;
-    if (!_saved || _savedSignature != _signature) {
+    if (!keepDraft && _dirty) {
       final yes = await showPerformanceDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
@@ -304,6 +310,11 @@ class _PerformanceReviewScreenState
         return;
       }
     }
+    if (!mounted) return;
+    if (!_saved && !widget.take.trial && !await _keepDraft()) {
+      _leaving = false;
+      return;
+    }
     try {
       await _review.close();
     } on Object {
@@ -316,16 +327,153 @@ class _PerformanceReviewScreenState
     });
   }
 
-  Future<void> _align(int ms) async {
-    await _review.setAlignment(ms);
-    if (!_saved) {
-      try {
-        await ref.read(performanceTakeStoreProvider).save(_review.take);
-      } on Object {
-        if (mounted) setState(() => _message = '对齐草稿未能保存，请在退出前重试保存');
-      }
+  Future<bool> _keepDraft() async {
+    try {
+      final title = _title.text.trim();
+      await ref
+          .read(performanceTakeStoreProvider)
+          .save(
+            _review.take.update({'draftTitle': title.isEmpty ? null : title}),
+          );
+      return true;
+    } on Object {
+      if (mounted) setState(() => _message = '未能更新草稿，请重试或保存这次演奏');
+      return false;
     }
   }
+
+  Future<void> _mix() async {
+    FocusScope.of(context).unfocus();
+    await showGlassSheet<void>(
+      context,
+      (sheet) => AnimatedBuilder(
+        animation: _review,
+        builder: (context, _) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const GlassCopy('混音与试听对齐', heading: true),
+            const SizedBox(height: 12),
+            _mic(),
+            if (_review.backingReady) ...[
+              const SizedBox(height: 10),
+              GlassPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _backing(),
+                    GlassLevel(
+                      '伴奏音量',
+                      value: _review.backingVolume,
+                      sliderKey: const Key('performance_review_backing'),
+                      onChanged: _review.useBacking
+                          ? (v) => unawaited(_review.setVolumes(backing: v))
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              GlassPanel(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const GlassCopy('试听对齐', heading: true),
+                    const SizedBox(height: 6),
+                    GlassCopy(
+                      _review.take.alignmentMs == 0
+                          ? '沿用录制时的起点'
+                          : '录音${_review.take.alignmentMs < 0 ? '提前' : '延后'} ${_review.take.alignmentMs.abs()} ms',
+                    ),
+                    Slider(
+                      key: const Key('performance_review_alignment'),
+                      value: _review.take.alignmentMs.toDouble(),
+                      min: -2000,
+                      max: 2000,
+                      divisions: 400,
+                      label: '${_review.take.alignmentMs} ms',
+                      onChanged: _review.useBacking
+                          ? (v) => unawaited(_review.setAlignment(v.round()))
+                          : null,
+                    ),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        const Flexible(child: GlassCopy('提前')),
+                        Flexible(
+                          flex: 3,
+                          child: TextButton(
+                            onPressed: _review.take.alignmentMs == 0
+                                ? null
+                                : () => unawaited(_review.setAlignment(0)),
+                            child: const Text('恢复起点'),
+                          ),
+                        ),
+                        const Flexible(child: GlassCopy('延后')),
+                      ],
+                    ),
+                    GlassCopy(
+                      widget.take.leadMs == null
+                          ? '未检测到录音起点，先从零开始试听。'
+                          : '耳机延迟会影响同步。边听边调整，原始录音会保留。',
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            if (_review.error != null) GlassCopy(_review.error!, error: true),
+            _play(mix: true),
+            const SizedBox(height: 10),
+            FilledButton(
+              key: const Key('performance_review_apply'),
+              onPressed: () => Navigator.of(sheet).pop(),
+              child: const Text('应用并返回'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mounted && !_saved) await _keepDraft();
+  }
+
+  Widget _mic() => GlassPanel(
+    child: GlassLevel(
+      '我的录音音量',
+      value: _review.micVolume,
+      sliderKey: const Key('performance_review_mic'),
+      onChanged: _saving ? null : (v) => unawaited(_review.setVolumes(mic: v)),
+    ),
+  );
+
+  Widget _backing() => SwitchListTile(
+    contentPadding: EdgeInsets.zero,
+    title: const Text(
+      '同时播放本次伴奏',
+      style: TextStyle(fontWeight: FontWeight.w600),
+    ),
+    subtitle: _review.backingError == null
+        ? null
+        : GlassCopy(_review.backingError!),
+    value: _review.useBacking && _review.backingReady,
+    onChanged: _review.backingReady && !_saving
+        ? (v) => unawaited(_review.setBacking(v))
+        : null,
+  );
+
+  Widget _play({bool mix = false}) => FilledButton.icon(
+    key: Key(mix ? 'performance_mix_play' : 'performance_review_play'),
+    onPressed: _review.busy || _saving ? null : _review.toggle,
+    icon: Icon(
+      _review.playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+    ),
+    label: Text(_review.playing ? '暂停回听' : '回听录音'),
+    style: mix
+        ? FilledButton.styleFrom(
+            backgroundColor: StageGlass.panel,
+            foregroundColor: StageGlass.ink,
+          )
+        : null,
+  );
 
   @override
   void dispose() {
@@ -343,204 +491,175 @@ class _PerformanceReviewScreenState
     onPopInvokedWithResult: (popped, _) {
       if (!popped && !_saving) unawaited(_leave());
     },
-    child: Scaffold(
+    child: GlassPage(
       appBar: AppBar(
         title: Text(widget.take.trial ? '麦克风试录回听' : '演奏回听'),
         leading: BackButton(onPressed: _saving ? null : _leave),
       ),
-      body: SafeArea(
-        child: AnimatedBuilder(
-          animation: _review,
-          builder: (c, _) => ListView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.all(20),
+      body: AnimatedBuilder(
+        animation: _review,
+        builder: (c, _) => GlassScroll(
+          footer: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                widget.take.trial ? '先听听你的声音' : '把这一遍演奏留下来',
-                style: Theme.of(context).textTheme.headlineSmall,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                '原始麦克风录音 · ${_date(widget.take.createdAt)} · ${widget.take.preset.speed.toStringAsFixed(2)}× 伴奏',
-              ),
-              if (widget.take.reason != 'stopped' &&
-                  widget.take.reason != 'trial')
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(
-                    widget.take.reason == 'backingStopped'
-                        ? '伴奏已停止，本次录音已保留。'
-                        : '这是一条中断后保留的录音，可先回听再决定是否保存。',
-                  ),
-                ),
-              const SizedBox(height: 16),
-              if (!widget.take.trial) ...[
-                Card(
-                  margin: const EdgeInsets.only(bottom: 16),
-                  child: ListTile(
-                    leading: Icon(
-                      _dirty ? Icons.edit_note : Icons.check_circle_outline,
-                    ),
-                    title: Text(
-                      !_saved
-                          ? '演奏草稿'
-                          : _dirty
-                          ? '有未保存的调整'
-                          : '演奏已保存',
-                    ),
-                    subtitle: Text(
-                      !_saved
-                          ? '先回听，满意后保存为演奏成果。'
-                          : _dirty
-                          ? '继续导出或关联计划时，可一并保存。'
-                          : '可导出音频作品，也可关联练习计划。',
-                    ),
-                  ),
-                ),
-              ],
-              if (_review.busy) const LinearProgressIndicator(),
-              if (_review.error != null)
-                Text(
-                  _review.error!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error),
-                ),
-              Slider(
-                key: const Key('performance_review_position'),
-                value: (_seekPreviewMs ?? _review.positionMs).toDouble().clamp(
-                  0,
-                  widget.take.durationMs.toDouble(),
-                ),
-                max: widget.take.durationMs.toDouble().clamp(
-                  1,
-                  double.infinity,
-                ),
-                onChanged: _review.busy || _saving
-                    ? null
-                    : (v) => setState(() => _seekPreviewMs = v.round()),
-                onChangeEnd: (v) {
-                  setState(() => _seekPreviewMs = null);
-                  unawaited(_review.seek(v.round()));
-                },
-              ),
-              Text(
-                '${_time(_seekPreviewMs ?? _review.positionMs)} / ${_time(widget.take.durationMs)}',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              FilledButton.icon(
-                key: const Key('performance_review_play'),
-                onPressed: _review.busy || _saving ? null : _review.toggle,
-                icon: Icon(_review.playing ? Icons.pause : Icons.play_arrow),
-                label: Text(_review.playing ? '暂停回听' : '回听录音'),
-              ),
-              const SizedBox(height: 16),
-              const Text('我的录音音量'),
-              Slider(
-                key: const Key('performance_review_mic'),
-                value: _review.micVolume,
-                onChanged: _saving
-                    ? null
-                    : (v) => unawaited(_review.setVolumes(mic: v)),
-              ),
-              if (!widget.take.trial) ...[
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('同时播放本次伴奏'),
-                  subtitle: Text(_review.backingError ?? '使用录制时保存的伴奏配置，无需重新分析'),
-                  value: _review.useBacking && _review.backingReady,
-                  onChanged: _review.backingReady && !_saving
-                      ? (v) => unawaited(_review.setBacking(v))
-                      : null,
-                ),
-                if (_review.backingReady) ...[
-                  const Text('伴奏音量'),
-                  Slider(
-                    key: const Key('performance_review_backing'),
-                    value: _review.backingVolume,
-                    onChanged: _saving
-                        ? null
-                        : (v) => unawaited(_review.setVolumes(backing: v)),
-                  ),
-                  ExpansionTile(
-                    title: const Text('试听对齐'),
-                    subtitle: const Text('耳机与编码延迟尚未校准，可听后手动调整'),
-                    children: [
-                      Text('录音相对伴奏延后 ${_review.take.alignmentMs} ms（负值为提前）'),
-                      Slider(
-                        key: const Key('performance_review_alignment'),
-                        value: _review.take.alignmentMs.toDouble(),
-                        min: -2000,
-                        max: 2000,
-                        divisions: 400,
-                        onChanged: _saving
-                            ? null
-                            : (v) => unawaited(_review.setAlignment(v.round())),
-                        onChangeEnd: (v) => unawaited(_align(v.round())),
-                      ),
-                      TextButton(
-                        onPressed: _saving ? null : () => unawaited(_align(0)),
-                        child: const Text('恢复起点估计'),
-                      ),
-                      Text(
-                        widget.take.leadMs == null
-                            ? '本次起点估计不可用，默认从零开始试听；请以听感调整。'
-                            : '录音与伴奏起点为估计值；若听起来有先后，可用上方滑块调整。',
-                      ),
-                      const Text('当前合听用于练习对比，设备与蓝牙延迟尚未校准；保存调整后可导出演奏音频。'),
-                    ],
-                  ),
-                ],
-                const SizedBox(height: 16),
-                TextField(
-                  controller: _title,
-                  maxLength: 120,
-                  enabled: !_saving,
-                  decoration: const InputDecoration(labelText: '演奏标题'),
-                ),
-                FilledButton.icon(
+              if (!widget.take.trial && _dirty) ...[
+                FilledButton(
                   key: const Key('performance_take_save'),
-                  onPressed: _saving || !_dirty ? null : _save,
-                  icon: const Icon(Icons.bookmark_add_outlined),
-                  label: Text(
+                  onPressed: _saving ? null : _save,
+                  child: Text(
                     _saving
                         ? '正在保存…'
                         : _saved
-                        ? _dirty
-                              ? '保存调整'
-                              : '已保存'
+                        ? '保存调整'
                         : '保存这次演奏',
                   ),
                 ),
-                if (_saved)
-                  OutlinedButton.icon(
-                    key: const Key('performance_take_link_plan'),
-                    onPressed: _saving ? null : _linkPlan,
-                    icon: const Icon(Icons.link),
-                    label: const Text('关联／管理练习计划'),
-                  ),
-                if (_saved)
-                  OutlinedButton.icon(
-                    key: const Key('performance_take_export'),
-                    onPressed: _saving ? null : _export,
-                    icon: const Icon(Icons.audio_file_outlined),
-                    label: const Text('导出演奏音频'),
-                  ),
+                const SizedBox(height: 10),
               ],
-              if (!_saved)
+              if (_saved) ...[
+                FilledButton(
+                  key: const Key('performance_take_export'),
+                  onPressed: _saving ? null : _export,
+                  child: const Text('导出演奏音频'),
+                ),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  key: const Key('performance_take_link_plan'),
+                  onPressed: _saving ? null : _linkPlan,
+                  child: const Text('关联练习计划'),
+                ),
+              ] else ...[
+                OutlinedButton(
+                  key: const Key('performance_take_later'),
+                  onPressed: _saving ? null : () => _leave(keepDraft: true),
+                  child: Text(widget.take.trial ? '保留试录，返回舞台' : '稍后处理'),
+                ),
                 TextButton(
                   key: const Key('performance_take_discard'),
                   onPressed: _saving ? null : _discard,
-                  child: const Text('丢弃本次录音'),
+                  child: Text(
+                    '丢弃本次录音',
+                    style: TextStyle(color: Theme.of(c).colorScheme.error),
+                  ),
                 ),
-              if (_message != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 12),
-                  child: Text(_message!),
-                ),
-              const SizedBox(height: 12),
-              const Text('回听不累计练习时长。建议戴耳机录制，外放伴奏可能被麦克风再次收到。'),
+              ],
             ],
           ),
+          children: [
+            if (widget.take.trial) ...[
+              const GlassCopy('先听听你的声音', heading: true),
+              const SizedBox(height: 6),
+              const GlassCopy('试录只收麦克风声音，不会计入演奏成果。'),
+            ] else ...[
+              GlassCopy(
+                !_saved
+                    ? '演奏草稿'
+                    : _dirty
+                    ? '有未保存的调整'
+                    : '演奏已保存',
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                key: const Key('performance_review_title'),
+                controller: _title,
+                enabled: !_saving,
+                maxLength: 120,
+                textInputAction: TextInputAction.done,
+                decoration: const InputDecoration(
+                  labelText: '录音名称',
+                  counterText: '',
+                  suffixIcon: Icon(Icons.edit_outlined, size: 20),
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            if (widget.take.reason != 'stopped' &&
+                widget.take.reason != 'trial')
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: GlassCopy(
+                  widget.take.reason == 'backingStopped'
+                      ? '伴奏已停止，本次录音已保留。'
+                      : '录制被中断。已保留录音，可以先回听。',
+                ),
+              ),
+            GlassPanel(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  GlassCopy(
+                    '${_date(widget.take.createdAt)}  ·  ${widget.take.trial ? "麦克风试录" : "${widget.take.preset.speed.toStringAsFixed(2)}× 伴奏"}',
+                    center: true,
+                  ),
+                  const SizedBox(height: 20),
+                  if (_review.busy) const LinearProgressIndicator(),
+                  if (_review.error != null)
+                    GlassCopy(_review.error!, error: true),
+                  Slider(
+                    key: const Key('performance_review_position'),
+                    value: (_seekPreviewMs ?? _review.positionMs)
+                        .toDouble()
+                        .clamp(0, widget.take.durationMs.toDouble()),
+                    max: widget.take.durationMs.toDouble().clamp(
+                      1,
+                      double.infinity,
+                    ),
+                    semanticFormatterCallback: (v) => _time(v.round()),
+                    onChanged: _review.busy || _saving
+                        ? null
+                        : (v) => setState(() => _seekPreviewMs = v.round()),
+                    onChangeEnd: (v) {
+                      setState(() => _seekPreviewMs = null);
+                      unawaited(_review.seek(v.round()));
+                    },
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      GlassCopy(_time(_seekPreviewMs ?? _review.positionMs)),
+                      GlassCopy(_time(widget.take.durationMs)),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Center(child: _play()),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            if (widget.take.trial)
+              _mic()
+            else ...[
+              GlassPanel(
+                selected: _review.useBacking && _review.backingReady,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 4,
+                ),
+                child: _backing(),
+              ),
+              const SizedBox(height: 10),
+              GlassRow(
+                '混音与试听对齐',
+                key: const Key('performance_review_mix'),
+                onTap: _saving || _review.busy ? null : _mix,
+                detail:
+                    '录音 ${(_review.micVolume * 100).round()}%${_review.backingReady && _review.useBacking ? "  ·  伴奏 ${(_review.backingVolume * 100).round()}%  ·  ${_review.take.alignmentMs} ms" : ""}',
+              ),
+            ],
+            const SizedBox(height: 14),
+            if (_message != null)
+              GlassCopy(
+                _message!,
+                error: _message!.contains('未') || _message!.contains('请填写'),
+                center: true,
+              )
+            else
+              GlassCopy(
+                _saved ? '原始录音始终保留，混音与对齐可随时调整。' : '回听不计入练习时长。可在「演奏录音」继续处理草稿。',
+                center: true,
+              ),
+          ],
         ),
       ),
     ),

@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+
+import 'presentation/light_glass.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -45,7 +48,7 @@ class _LinkState extends ConsumerState<PerformancePlanLinkScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => GlassPage(
     appBar: AppBar(title: const Text('关联练习计划')),
     body: SafeArea(
       child: ref
@@ -134,38 +137,72 @@ class _LinkState extends ConsumerState<PerformancePlanLinkScreen> {
         ),
     };
     final current = all.where((p) => p.id == recording.planId).firstOrNull;
-    return ListView(
-      padding: const EdgeInsets.all(20),
+    return GlassScroll(
+      footer: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_message != null) GlassCopy(_message!, error: true),
+          if (plans.isNotEmpty)
+            FilledButton(
+              key: const Key('performance_link_save'),
+              onPressed:
+                  !_saving &&
+                      selectedPlan != null &&
+                      issues[selectedPlan.id] == null &&
+                      selected != recording.planId
+                  ? () => _save(selected)
+                  : null,
+              child: Text(_saving ? '正在保存…' : '保存关联'),
+            ),
+          if (recording.planId != null)
+            TextButton(
+              key: const Key('performance_link_remove'),
+              onPressed: _saving ? null : () => _save(null),
+              child: const Text('移除计划关联，保留演奏'),
+            ),
+        ],
+      ),
       children: [
-        Text(recording.title, style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 8),
-        Text(
-          '实际录制原曲区间 ${_time(take.preset.startMs)}–${_time(take.endSourceMs)} · ${take.preset.speed.toStringAsFixed(2)}×',
+        GlassRow(
+          recording.title,
+          large: true,
+          detail:
+              '录制区间  ${_time(take.preset.startMs)} – ${_time(take.endSourceMs)}  ·  ${take.preset.speed.toStringAsFixed(2)}×',
         ),
-        const SizedBox(height: 12),
-        Text(
+        const SizedBox(height: 16),
+        GlassCopy(
           recording.planId == null
-              ? '尚未关联计划'
+              ? '选择一个同曲计划'
               : current == null
               ? '原关联计划已删除，历史录音仍保留'
-              : '当前关联：${current.name}',
+              : '当前关联 · ${current.name}',
+          heading: true,
         ),
-        const SizedBox(height: 8),
-        const Text('一条演奏可关联一个同曲计划。更换或移除关联不删除录音，也不会自动完成计划或增加练习时长。'),
-        const SizedBox(height: 20),
-        if (plans.isEmpty) const Text('还没有同曲计划，可先在计划页新建。'),
-        for (final plan in plans)
-          Card(
+        const SizedBox(height: 6),
+        const GlassCopy('可在计划的成果录音中回听。更换或移除关联会保留录音，练习进度保持不变。'),
+        const SizedBox(height: 16),
+        if (plans.isEmpty) const GlassCopy('还没有同曲计划'),
+        for (final plan in plans) ...[
+          GlassPanel(
+            padding: EdgeInsets.zero,
+            selected: selected == plan.id,
             child: ListTile(
               key: ValueKey('performance_link_plan_${plan.id}'),
               selected: selected == plan.id,
-              title: Text(plan.name),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 7,
+              ),
+              title: Text(
+                plan.name,
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
               subtitle: Text(
                 issues[plan.id] ??
                     (plan.segmentId == null ? '整曲计划' : '录制区间在此计划片段内'),
               ),
               trailing: selected == plan.id
-                  ? const Icon(Icons.check_circle)
+                  ? const Icon(Icons.check_rounded)
                   : const Icon(Icons.circle_outlined),
               enabled: !_saving && issues[plan.id] == null,
               onTap: !_saving && issues[plan.id] == null
@@ -176,29 +213,20 @@ class _LinkState extends ConsumerState<PerformancePlanLinkScreen> {
                   : null,
             ),
           ),
-        const SizedBox(height: 16),
-        if (_message != null)
-          Text(
-            _message!,
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
-          ),
-        FilledButton.icon(
-          key: const Key('performance_link_save'),
-          onPressed:
-              !_saving &&
-                  selectedPlan != null &&
-                  issues[selectedPlan.id] == null &&
-                  selected != recording.planId
-              ? () => _save(selected)
-              : null,
-          icon: const Icon(Icons.link),
-          label: Text(_saving ? '正在保存…' : '保存关联'),
-        ),
-        if (recording.planId != null)
-          TextButton(
-            key: const Key('performance_link_remove'),
-            onPressed: _saving ? null : () => _save(null),
-            child: const Text('移除计划关联，保留演奏'),
+          const SizedBox(height: 10),
+        ],
+        if (plans.isEmpty || issues.values.every((m) => m != null))
+          OutlinedButton.icon(
+            onPressed: _saving
+                ? null
+                : () => context.push(
+                    Uri(
+                      path: '/plans/quick',
+                      queryParameters: {'sourceId': recording.sourceId},
+                    ).toString(),
+                  ),
+            icon: const Icon(Icons.add),
+            label: const Text('新建同曲计划'),
           ),
       ],
     );

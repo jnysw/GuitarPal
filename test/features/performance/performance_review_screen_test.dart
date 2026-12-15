@@ -140,6 +140,7 @@ void main() {
           () => find.text('演奏已保存，可以从同曲演奏录音再次回听').evaluate().isNotEmpty,
         );
         await tester.enterText(find.byType(TextField), '更新后的演奏');
+        await tester.pumpAndSettle();
         f.repo.fail = true;
         await tapKey('performance_take_export');
         expect(find.text('保存调整并继续？'), findsOneWidget);
@@ -168,6 +169,59 @@ void main() {
       }
     },
   );
+  testWidgets(
+    'keep draft preserves title and live mix without committing a recording',
+    (tester) async {
+      final f = (await tester.runAsync(() => _Fixture.create()))!;
+      Future<void> tap(String key) async {
+        final finder = find.byKey(Key(key));
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pumpAndSettle();
+      }
+
+      try {
+        await tester.pumpWidget(f.app());
+        await tester.tap(find.text('打开回听'));
+        await tester.pumpAndSettle();
+        await tester.enterText(find.byType(TextField), '保留第二遍');
+        await tester.pumpAndSettle();
+        await tap('performance_review_mix');
+        for (final entry in {
+          'mic': .4,
+          'backing': .7,
+          'alignment': 100.0,
+        }.entries) {
+          tester
+              .widget<Slider>(
+                find.byKey(Key('performance_review_${entry.key}')),
+              )
+              .onChanged!(entry.value);
+          await tester.pumpAndSettle();
+        }
+        await tap('performance_mix_play');
+        expect(f.mic.playing, isTrue);
+        await tap('performance_review_apply');
+        await tap('performance_take_later');
+        await _until(tester, () => find.text('打开回听').evaluate().isNotEmpty);
+        final result = (await tester.runAsync(() => f.store.load(f.take.id)))!;
+        expect(result.draftTitle, '保留第二遍');
+        expect(result.alignmentMs, 100);
+        expect(result.toJson()['reviewMicVolume'], .4);
+        expect(result.toJson()['reviewBackingVolume'], .7);
+        expect(f.mic.playing, isFalse);
+        expect(f.repo.rows, isEmpty);
+        expect(f.mic.files, contains(f.take.filePath));
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump();
+        await tester.runAsync(f.close);
+      }
+    },
+  );
+
   testWidgets(
     'unsaved exit is explicit and trial can be discarded without becoming a performance',
     (tester) async {

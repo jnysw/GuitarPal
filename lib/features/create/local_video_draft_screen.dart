@@ -1,6 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../app/practice_design/practice_design.dart';
+import '../library/data/song_collections.dart';
+import '../library/presentation/song_collection_picker.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -32,6 +38,8 @@ class _LocalVideoDraftScreenState extends ConsumerState<LocalVideoDraftScreen> {
   late final LocalVideoDraftStore _draftStore;
   TextEditingController? _titleController;
   bool _isSaving = false;
+  bool _picking = false;
+  SongFolder? _folder;
   bool _wasCommitted = false;
   String? _errorMessage;
 
@@ -84,6 +92,21 @@ class _LocalVideoDraftScreenState extends ConsumerState<LocalVideoDraftScreen> {
       _wasCommitted = true;
       _draftStore.remove(draft.id);
       if (!mounted) return;
+      final folder = _folder;
+      if (folder != null) {
+        try {
+          await ref.read(songCollectionStoreProvider).add(folder.id, [
+            source.id,
+          ]);
+        } on Object {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('视频已保存，加入曲集失败，可在曲目详情中重试。')),
+            );
+          }
+        }
+        if (!mounted) return;
+      }
       ref.invalidate(practiceSourcesProvider);
       ref.invalidate(practiceSourceByIdProvider(source.id));
 
@@ -112,187 +135,262 @@ class _LocalVideoDraftScreenState extends ConsumerState<LocalVideoDraftScreen> {
     }
   }
 
+  Future<void> _pick(LocalVideoPickOrigin origin) async {
+    if (_picking || _isSaving) return;
+    setState(() {
+      _picking = true;
+      _errorMessage = null;
+    });
+    final gateway = ref.read(localVideoGatewayProvider);
+    try {
+      final file = await gateway.pickVideo(origin);
+      if (file == null) return;
+      if (!mounted) {
+        await gateway.discardDraft(file.path);
+        return;
+      }
+      final next = _draftStore.create(origin: origin, file: file);
+      final old = _draft;
+      _titleController ??= TextEditingController();
+      _titleController!.text = next.suggestedTitle;
+      setState(() => _draft = next);
+      if (old != null) {
+        _draftStore.remove(old.id);
+        if (old.file.path != file.path) unawaited(_discardSilently(old));
+      }
+    } on Object catch (error) {
+      if (mounted) {
+        setState(
+          () => _errorMessage =
+              error is PlatformException && error.message != null
+              ? error.message!
+              : '无法读取这个视频，请选择其他文件',
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final draft = _draft;
-    final titleController = _titleController;
-    if (draft == null || titleController == null) {
+    if (draft == null && widget.draftId != 'pick') {
       return _MissingDraftView(returnToPlan: widget.returnToPlan);
     }
-
-    final colors = Theme.of(context).colorScheme;
-    return PopScope(
-      canPop: !_isSaving,
-      child: Scaffold(
-        appBar: AppBar(title: const Text('确认本地视频')),
-        body: SafeArea(
-          child: SingleChildScrollView(
-            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 600),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      leading: CircleAvatar(
-                        backgroundColor: colors.primaryContainer,
-                        child: const Icon(Icons.video_file_outlined),
-                      ),
-                      title: const Text('视频已选好'),
-                      subtitle: Text(
-                        draft.file.displayName,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      key: const Key('local_video_title_field'),
-                      controller: titleController,
-                      enabled: !_isSaving,
-                      maxLength: 300,
-                      textInputAction: TextInputAction.done,
-                      decoration: const InputDecoration(
-                        labelText: '练习名称',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Card(
-                      margin: EdgeInsets.zero,
-                      child: ExpansionTile(
-                        title: const Text('文件信息'),
-                        subtitle: Text(
-                          '${_formatDuration(draft.file.duration)} · ${_formatFileSize(draft.file.sizeBytes)}',
-                        ),
-                        children: [
-                          _MetadataTile(
-                            icon: Icons.insert_drive_file_outlined,
-                            label: '文件',
-                            value: draft.file.displayName,
-                          ),
-                          const Divider(height: 1, indent: 56),
-                          _MetadataTile(
-                            icon: Icons.schedule_rounded,
-                            label: '时长',
-                            value: draft.file.duration > Duration.zero
-                                ? _formatDuration(draft.file.duration)
-                                : '将在播放器中读取',
-                          ),
-                          const Divider(height: 1, indent: 56),
-                          _MetadataTile(
-                            icon: Icons.storage_rounded,
-                            label: '大小',
-                            value: _formatFileSize(draft.file.sizeBytes),
-                          ),
-                          const Divider(height: 1, indent: 56),
-                          _MetadataTile(
-                            icon: Icons.source_outlined,
-                            label: '来源',
-                            value: draft.origin == LocalVideoPickOrigin.gallery
-                                ? '系统相册'
-                                : '系统文件',
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: colors.surfaceContainerLow,
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Icon(Icons.shield_outlined, color: colors.primary),
-                          const SizedBox(width: 10),
-                          const Expanded(
-                            child: Text(
-                              '保存后可离线练习，原视频仍保留在原位置。和弦分析与分轨由你在练习页手动开始。',
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (_errorMessage case final message?) ...[
-                      const SizedBox(height: 14),
-                      Text(message, style: TextStyle(color: colors.error)),
-                    ],
-                    if (_isSaving) ...[
-                      const SizedBox(height: 16),
-                      const LinearProgressIndicator(),
-                      const SizedBox(height: 8),
-                      const Text('正在把视频保存到 GuitarPal…'),
-                    ],
-                    const SizedBox(height: 22),
-                    if (widget.returnToPlan)
-                      FilledButton.icon(
-                        key: const Key('save_local_video'),
-                        onPressed: _isSaving
-                            ? null
-                            : () => _save(startNow: false),
-                        icon: const Icon(Icons.add_task_rounded),
-                        label: const Text('保存并加入计划'),
-                      )
-                    else
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          FilledButton.icon(
-                            key: const Key('start_local_video'),
-                            onPressed: _isSaving
-                                ? null
-                                : () => _save(startNow: true),
-                            icon: const Icon(Icons.play_arrow),
-                            label: const Text('保存并开始练习'),
-                          ),
-                          const SizedBox(height: 8),
-                          OutlinedButton(
-                            key: const Key('save_local_video'),
-                            onPressed: _isSaving
-                                ? null
-                                : () => _save(startNow: false),
-                            child: const Text('先保存到练习库'),
-                          ),
-                        ],
-                      ),
-                    TextButton(
-                      onPressed: _isSaving ? null : () => context.pop(),
-                      child: const Text('重新选择'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+    final busy = _picking || _isSaving;
+    final file = draft?.file;
+    final extension = (file?.displayName.split('.').last ?? '').toUpperCase();
+    Widget originCard(
+      IconData icon,
+      String label,
+      LocalVideoPickOrigin origin,
+      Key key,
+    ) => Expanded(
+      child: PracticeSurface(
+        key: key,
+        onTap: busy ? null : () => _pick(origin),
+        radius: 18,
+        color: const Color(0xe6f4f2fa),
+        borderColor: Colors.transparent,
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icon, color: PracticeColors.violet, size: 25),
+            const SizedBox(height: 32),
+            Text(label, style: practiceText(15, color: PracticeColors.ink)),
+          ],
         ),
       ),
     );
-  }
-}
-
-class _MetadataTile extends StatelessWidget {
-  const _MetadataTile({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return ListTile(
-      leading: Icon(icon),
-      title: Text(label),
-      subtitle: Text(value, maxLines: 2, overflow: TextOverflow.ellipsis),
+    return PopScope(
+      canPop: !_isSaving,
+      child: PracticePage(
+        scene: PracticeScene.localImport,
+        dark: false,
+        footer: Column(
+          children: [
+            if (!widget.returnToPlan && file != null)
+              TextButton(
+                key: const Key('start_local_video'),
+                onPressed: busy ? null : () => _save(startNow: true),
+                child: const Text('保存并开始练习'),
+              ),
+            SizedBox(
+              width: 240,
+              child: PracticePill(
+                _isSaving
+                    ? '保存中…'
+                    : widget.returnToPlan
+                    ? '保存并加入计划'
+                    : '添加到练习库',
+                busy || file == null ? null : () => _save(startNow: false),
+                key: const Key('save_local_video'),
+                height: 52,
+                fontSize: 16,
+                color: PracticeColors.ink,
+              ),
+            ),
+          ],
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const PracticeHeading('本地视频'),
+            const SizedBox(height: 36),
+            Text('选择来源', style: practiceText(18, weight: FontWeight.w700)),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                originCard(
+                  Icons.file_upload_outlined,
+                  '从相册选择',
+                  LocalVideoPickOrigin.gallery,
+                  const Key('pick_gallery_video'),
+                ),
+                const SizedBox(width: 8),
+                originCard(
+                  Icons.folder_outlined,
+                  '浏览文件',
+                  LocalVideoPickOrigin.files,
+                  const Key('pick_file_video'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 34),
+            Text(
+              '已选视频',
+              style: practiceText(
+                18,
+                color: PracticeColors.ink,
+                weight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 18),
+            PracticeSurface(
+              radius: 28,
+              color: const Color(0xdcf1eff8),
+              borderColor: Colors.transparent,
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  const PracticeSurface(
+                    gradient: PracticeColors.cardGradient,
+                    radius: 14,
+                    borderColor: Colors.transparent,
+                    child: SizedBox(
+                      width: 86,
+                      height: 98,
+                      child: Align(
+                        alignment: Alignment.bottomLeft,
+                        child: Padding(
+                          padding: EdgeInsets.all(8),
+                          child: Icon(
+                            Icons.play_arrow_rounded,
+                            color: PracticeColors.paper,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: _picking
+                        ? const Center(child: CircularProgressIndicator())
+                        : file == null
+                        ? Text(
+                            '请先选择本地视频',
+                            style: practiceText(
+                              14,
+                              color: PracticeColors.secondary,
+                            ),
+                          )
+                        : Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              TextField(
+                                key: const Key('local_video_title_field'),
+                                controller: _titleController,
+                                enabled: !busy,
+                                maxLength: 300,
+                                style: practiceText(
+                                  18,
+                                  color: PracticeColors.ink,
+                                  weight: FontWeight.bold,
+                                ),
+                                textInputAction: TextInputAction.done,
+                                decoration: const InputDecoration(
+                                  hintText: '练习名称',
+                                  counterText: '',
+                                  isDense: true,
+                                  suffixIcon: Icon(
+                                    Icons.edit_outlined,
+                                    size: 17,
+                                  ),
+                                  filled: false,
+                                  border: InputBorder.none,
+                                  suffixIconConstraints: BoxConstraints(
+                                    minWidth: 24,
+                                  ),
+                                  contentPadding: EdgeInsets.symmetric(
+                                    vertical: 12,
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                [
+                                  if (extension.isNotEmpty &&
+                                      extension.length < 9)
+                                    extension,
+                                  songTime(file.duration),
+                                  _formatFileSize(file.sizeBytes),
+                                ].join(' / '),
+                                style: practiceText(
+                                  12,
+                                  color: PracticeColors.secondary,
+                                ),
+                              ),
+                              if (file.width != null && file.height != null)
+                                Text(
+                                  '${file.width} × ${file.height}',
+                                  style: practiceText(
+                                    12,
+                                    color: PracticeColors.secondary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 30),
+            Text(
+              '保存到',
+              style: practiceText(
+                18,
+                color: PracticeColors.ink,
+                weight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 14),
+            SongDestinationField(
+              value: _folder,
+              dark: false,
+              onChanged: busy ? null : (f) => setState(() => _folder = f),
+            ),
+            if (_errorMessage != null)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  _errorMessage!,
+                  style: practiceText(14, color: const Color(0xffa52935)),
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -330,18 +428,6 @@ class _MissingDraftView extends StatelessWidget {
       ),
     );
   }
-}
-
-String _formatDuration(Duration duration) {
-  final totalSeconds = duration.inSeconds;
-  final hours = totalSeconds ~/ 3600;
-  final minutes = (totalSeconds % 3600) ~/ 60;
-  final seconds = totalSeconds % 60;
-  if (hours > 0) {
-    return '$hours:${minutes.toString().padLeft(2, '0')}:'
-        '${seconds.toString().padLeft(2, '0')}';
-  }
-  return '$minutes:${seconds.toString().padLeft(2, '0')}';
 }
 
 String _formatFileSize(int bytes) {

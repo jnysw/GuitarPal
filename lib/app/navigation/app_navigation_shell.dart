@@ -43,54 +43,79 @@ class AppNavigationShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Scaffold(
-      key: const Key('app_navigation_shell'),
-      body: navigationShell,
-      bottomNavigationBar: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors.surface,
-          border: Border(top: BorderSide(color: colors.outlineVariant)),
-        ),
-        child: NavigationBar(
-          key: const Key('primary_navigation_bar'),
-          selectedIndex: _selectedDestinationIndex,
-          onDestinationSelected: (index) =>
-              _onDestinationSelected(context, index),
-          labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-          destinations: const [
-            NavigationDestination(
-              key: Key('navigation_today'),
-              icon: Icon(Icons.today_outlined),
-              selectedIcon: Icon(Icons.today_rounded),
-              label: '今日',
-            ),
-            NavigationDestination(
-              key: Key('navigation_library'),
-              icon: Icon(Icons.library_music_outlined),
-              selectedIcon: Icon(Icons.library_music_rounded),
-              label: '练习库',
-            ),
-            NavigationDestination(
-              key: Key('navigation_create'),
-              icon: _CreateDestinationIcon(),
-              selectedIcon: _CreateDestinationIcon(),
-              label: '新建',
-            ),
-            NavigationDestination(
-              key: Key('navigation_plans'),
-              icon: Icon(Icons.event_note_outlined),
-              selectedIcon: Icon(Icons.event_note_rounded),
-              label: '计划',
-            ),
-            NavigationDestination(
-              key: Key('navigation_profile'),
-              icon: Icon(Icons.person_outline_rounded),
-              selectedIcon: Icon(Icons.person_rounded),
-              label: '我的',
-            ),
-          ],
-        ),
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final viewport = MediaQuery.sizeOf(context);
+    final aboveDock =
+        navigationShell.currentIndex == 1 &&
+        viewport.height >= 440 &&
+        viewport.height >= viewport.width &&
+        MediaQuery.viewInsetsOf(context).bottom == 0;
+    // The shell owns notifications even for a nested detail or library page.
+    // Keep their hit area clear of the floating import and navigation buttons.
+    return Theme(
+      data: aboveDock
+          ? theme.copyWith(
+              snackBarTheme: theme.snackBarTheme.copyWith(
+                behavior: SnackBarBehavior.floating,
+                insetPadding: const EdgeInsets.fromLTRB(18, 4, 18, 90),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                ),
+              ),
+            )
+          : theme,
+      child: Scaffold(
+        key: const Key('app_navigation_shell'),
+        body: navigationShell,
+        // The practice library owns its floating dock and landscape split view.
+        bottomNavigationBar: navigationShell.currentIndex == 1
+            ? null
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surface,
+                  border: Border(top: BorderSide(color: colors.outlineVariant)),
+                ),
+                child: NavigationBar(
+                  key: const Key('primary_navigation_bar'),
+                  selectedIndex: _selectedDestinationIndex,
+                  onDestinationSelected: (index) =>
+                      _onDestinationSelected(context, index),
+                  labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+                  destinations: const [
+                    NavigationDestination(
+                      key: Key('navigation_today'),
+                      icon: Icon(Icons.today_outlined),
+                      selectedIcon: Icon(Icons.today_rounded),
+                      label: '今日',
+                    ),
+                    NavigationDestination(
+                      key: Key('navigation_library'),
+                      icon: Icon(Icons.library_music_outlined),
+                      selectedIcon: Icon(Icons.library_music_rounded),
+                      label: '练习库',
+                    ),
+                    NavigationDestination(
+                      key: Key('navigation_create'),
+                      icon: _CreateDestinationIcon(),
+                      selectedIcon: _CreateDestinationIcon(),
+                      label: '新建',
+                    ),
+                    NavigationDestination(
+                      key: Key('navigation_plans'),
+                      icon: Icon(Icons.event_note_outlined),
+                      selectedIcon: Icon(Icons.event_note_rounded),
+                      label: '计划',
+                    ),
+                    NavigationDestination(
+                      key: Key('navigation_profile'),
+                      icon: Icon(Icons.person_outline_rounded),
+                      selectedIcon: Icon(Icons.person_rounded),
+                      label: '我的',
+                    ),
+                  ],
+                ),
+              ),
       ),
     );
   }

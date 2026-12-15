@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../../../app/practice_design/practice_design.dart';
+import '../../../app/practice_design/practice_sheet.dart';
 import '../../../media/playback/playback_speed.dart';
 import '../../player/widgets/precise_playback_speed_control.dart';
 import 'practice_segment_timecode.dart';
 
-enum PracticeSegmentEditorMode { create, edit }
+enum PracticeSegmentEditorMode { create, edit, note }
 
 /// The validated, presentation-layer value returned by the segment editor.
 ///
@@ -65,16 +67,19 @@ Future<PracticeSegmentEditorResult?> showPracticeSegmentEditorSheet({
   required PracticeSegmentEditorMode mode,
   PracticeSegmentEditorResult? initialValue,
 }) {
-  if (mode == PracticeSegmentEditorMode.edit && initialValue == null) {
+  if (mode != PracticeSegmentEditorMode.create && initialValue == null) {
     throw ArgumentError.notNull('initialValue');
   }
 
-  return showModalBottomSheet<PracticeSegmentEditorResult>(
+  return showPracticeSheet<PracticeSegmentEditorResult>(
     context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    builder: (context) =>
+    title: switch (mode) {
+      PracticeSegmentEditorMode.note => '片段笔记',
+      PracticeSegmentEditorMode.edit => '编辑练习片段',
+      PracticeSegmentEditorMode.create =>
+        initialValue == null ? '新建练习片段' : '保存为片段',
+    },
+    builder: (_) =>
         PracticeSegmentEditorSheet(mode: mode, initialValue: initialValue),
   );
 }
@@ -85,7 +90,7 @@ class PracticeSegmentEditorSheet extends StatefulWidget {
     this.initialValue,
     super.key,
   }) {
-    if (mode == PracticeSegmentEditorMode.edit && initialValue == null) {
+    if (mode != PracticeSegmentEditorMode.create && initialValue == null) {
       throw ArgumentError.notNull('initialValue');
     }
   }
@@ -176,132 +181,177 @@ class _PracticeSegmentEditorSheetState
     );
   }
 
+  bool _expanded = false;
+
+  InputDecoration _input(String label, String hint) => InputDecoration(
+    filled: true,
+    fillColor: const Color(0xcf1c1b25),
+    labelText: label,
+    hintText: hint,
+    errorMaxLines: 3,
+    border: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(20),
+      borderSide: BorderSide.none,
+    ),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+  );
+
+  Widget _time(bool first) => TextFormField(
+    key: first
+        ? PracticeSegmentEditorKeys.start
+        : PracticeSegmentEditorKeys.end,
+    controller: first ? _startController : _endController,
+    keyboardType: TextInputType.datetime,
+    textInputAction: TextInputAction.next,
+    validator: first ? _validateStart : _validateEnd,
+    decoration: _input(first ? 'A 点' : 'B 点', first ? '0:00' : '0:30'),
+  );
+
   @override
   Widget build(BuildContext context) {
-    final isEditing = widget.mode == PracticeSegmentEditorMode.edit;
-    final viewInsets = MediaQuery.viewInsetsOf(context);
-
-    return AnimatedPadding(
+    final editing = widget.mode == PracticeSegmentEditorMode.edit;
+    final noteOnly = widget.mode == PracticeSegmentEditorMode.note;
+    final quick = !editing && !noteOnly && widget.initialValue != null;
+    final narrow =
+        MediaQuery.sizeOf(context).width < 360 ||
+        MediaQuery.textScalerOf(context).scale(14) > 20;
+    final range = '${_startController.text} – ${_endController.text}';
+    return KeyedSubtree(
       key: PracticeSegmentEditorKeys.sheet,
-      duration: const Duration(milliseconds: 180),
-      curve: Curves.easeOut,
-      padding: EdgeInsets.only(bottom: viewInsets.bottom),
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 560),
-            child: Form(
-              key: _formKey,
-              autovalidateMode: AutovalidateMode.onUserInteraction,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    isEditing ? '编辑练习片段' : '新建练习片段',
-                    style: Theme.of(context).textTheme.headlineSmall
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                  const SizedBox(height: 20),
-                  TextFormField(
-                    key: PracticeSegmentEditorKeys.title,
-                    controller: _titleController,
-                    autofocus: !isEditing,
-                    maxLength: 120,
-                    textInputAction: TextInputAction.next,
-                    validator: _validateTitle,
-                    decoration: const InputDecoration(
-                      labelText: '片段名称',
-                      hintText: '例如：主歌扫弦',
-                      border: OutlineInputBorder(),
+      child: Form(
+        key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (noteOnly) ...[
+              Text(
+                _titleController.text,
+                style: practiceText(20, weight: FontWeight.w700),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                range,
+                style: practiceText(14, color: PracticeColors.subtle),
+              ),
+              const SizedBox(height: 18),
+            ] else ...[
+              if (quick && !_expanded) ...[
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  spacing: 10,
+                  runSpacing: 4,
+                  children: [
+                    Text('循环区间', style: practiceText(15)),
+                    Text(
+                      range,
+                      style: practiceText(16, weight: FontWeight.w600),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+              ],
+              TextFormField(
+                key: PracticeSegmentEditorKeys.title,
+                controller: _titleController,
+                maxLength: 120,
+                validator: _validateTitle,
+                textInputAction: quick && !_expanded
+                    ? TextInputAction.done
+                    : TextInputAction.next,
+                decoration: _input('片段名称', '例如主歌扫弦').copyWith(counterText: ''),
+              ),
+              if (quick && !_expanded)
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    key: const Key('segment_more_options'),
+                    onPressed: () => setState(() => _expanded = true),
+                    icon: const Icon(Icons.tune_rounded, size: 17),
+                    label: const Text('调整时间、倍速和笔记'),
                   ),
-                  const SizedBox(height: 4),
+                ),
+              if (!quick || _expanded) ...[
+                const SizedBox(height: 16),
+                if (narrow) ...[
+                  _time(true),
+                  const SizedBox(height: 12),
+                  _time(false),
+                ] else
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: TextFormField(
-                          key: PracticeSegmentEditorKeys.start,
-                          controller: _startController,
-                          keyboardType: TextInputType.datetime,
-                          textInputAction: TextInputAction.next,
-                          validator: _validateStart,
-                          decoration: const InputDecoration(
-                            labelText: 'A 点',
-                            hintText: '0:00',
-                            helperText: '支持毫秒，如 1:23.500',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
+                      Expanded(child: _time(true)),
                       const SizedBox(width: 12),
-                      Expanded(
-                        child: TextFormField(
-                          key: PracticeSegmentEditorKeys.end,
-                          controller: _endController,
-                          keyboardType: TextInputType.datetime,
-                          textInputAction: TextInputAction.next,
-                          validator: _validateEnd,
-                          decoration: const InputDecoration(
-                            labelText: 'B 点',
-                            hintText: '0:30',
-                            helperText: '必须晚于 A 点',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ),
+                      Expanded(child: _time(false)),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  PrecisePlaybackSpeedControl(
-                    key: PracticeSegmentEditorKeys.preferredSpeed,
-                    value: _preferredSpeed,
-                    enabled: true,
-                    label: '推荐练习倍速',
-                    onChanged: (value) =>
-                        setState(() => _preferredSpeed = value),
-                  ),
-                  const SizedBox(height: 16),
-                  TextFormField(
-                    key: PracticeSegmentEditorKeys.note,
-                    controller: _noteController,
-                    minLines: 3,
-                    maxLines: 6,
-                    maxLength: 2000,
-                    textInputAction: TextInputAction.newline,
-                    decoration: const InputDecoration(
-                      labelText: '练习笔记（可选）',
-                      hintText: '记录指法、节奏或需要注意的地方',
-                      alignLabelWithHint: true,
-                      border: OutlineInputBorder(),
+                const SizedBox(height: 8),
+                Text(
+                  '可精确到毫秒，例如 1:23.500。',
+                  style: practiceText(12, color: PracticeColors.subtle),
+                ),
+                const SizedBox(height: 16),
+                PrecisePlaybackSpeedControl(
+                  key: PracticeSegmentEditorKeys.preferredSpeed,
+                  value: _preferredSpeed,
+                  enabled: true,
+                  label: '推荐练习倍速',
+                  onChanged: (value) => setState(() => _preferredSpeed = value),
+                ),
+                const SizedBox(height: 16),
+              ],
+            ],
+            if (noteOnly || !quick || _expanded)
+              TextFormField(
+                key: PracticeSegmentEditorKeys.note,
+                controller: _noteController,
+                minLines: 3,
+                maxLines: 6,
+                maxLength: 2000,
+                textInputAction: TextInputAction.newline,
+                decoration: _input(
+                  noteOnly ? '笔记' : '练习笔记（可选）',
+                  '记录指法、节奏或需要注意的地方',
+                ).copyWith(alignLabelWithHint: true),
+              ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                if (!quick && !noteOnly) ...[
+                  Expanded(
+                    child: PracticePill(
+                      '取消',
+                      () => Navigator.pop(context),
+                      key: PracticeSegmentEditorKeys.cancel,
+                      height: 44,
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: OutlinedButton(
-                          key: PracticeSegmentEditorKeys.cancel,
-                          onPressed: () => Navigator.of(context).pop(),
-                          child: const Text('取消'),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: FilledButton(
-                          key: PracticeSegmentEditorKeys.save,
-                          onPressed: _submit,
-                          child: Text(isEditing ? '保存修改' : '创建片段'),
-                        ),
-                      ),
-                    ],
-                  ),
+                  const SizedBox(width: 10),
                 ],
-              ),
+                Expanded(
+                  flex: 2,
+                  child: PracticePill(
+                    noteOnly
+                        ? '保存笔记'
+                        : quick
+                        ? '保存片段'
+                        : editing
+                        ? '保存修改'
+                        : '创建片段',
+                    _submit,
+                    key: PracticeSegmentEditorKeys.save,
+                    height: 46,
+                    arrow: true,
+                    color: const Color(0xff212828),
+                  ),
+                ),
+              ],
             ),
-          ),
+          ],
         ),
       ),
     );

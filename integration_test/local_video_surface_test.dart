@@ -112,8 +112,15 @@ void main() {
       );
       expect(snapshot['error'], anyOf(isNull, ''));
       expect((snapshot['volume'] as num).toDouble(), closeTo(0.37, 0.001));
-      // Freeze a real frame before PixelCopy. The original sub-second fixture
-      // could finish while the emulator was composing its screenshot.
+      // TextureView may emit its first update for a newly attached surface
+      // before MediaPlayer's first decoded frame reaches the compositor.
+      await _waitForSnapshot(
+        tester,
+        channel,
+        (state) =>
+            state['playing'] == true &&
+            (state['positionMilliseconds'] as num? ?? 0) > 250,
+      );
       await channel.invokeMethod<void>('pause');
 
       await channel.invokeMethod<void>('setVolume', {'volume': 0.0});
@@ -126,20 +133,34 @@ void main() {
       final platformViewRect = tester.getRect(find.byType(AndroidView));
       final logicalViewSize =
           tester.view.physicalSize / tester.view.devicePixelRatio;
-      // The native first-frame callback can arrive before Flutter has composited
-      // that texture into a frame that PixelCopy can observe.
-      await tester.pump(const Duration(milliseconds: 500));
+      // Wait for the TextureView producer and the platform-view layer before
+      // converting the Flutter surface. An early conversion can pin a black
+      // image even on subsequent PixelCopy calls.
+      for (var frame = 0; frame < 6; frame++) {
+        await tester.pump(const Duration(milliseconds: 250));
+      }
       await binding.convertFlutterSurfaceToImage();
-      await tester.pump();
-      final screenshot = await binding.takeScreenshot(
-        'local-video-texture-first-frame',
-      );
-      expect(screenshot, isNotEmpty);
-      final pixelEvidence = await _inspectVideoCenterPixels(
-        screenshot,
-        platformViewRect: platformViewRect,
-        logicalViewSize: logicalViewSize,
-      );
+      await tester.pump(const Duration(milliseconds: 500));
+      late _PixelEvidence pixelEvidence;
+      for (var attempt = 0; attempt < 5; attempt++) {
+        // Each pump produces a new compositor frame. A single long wait can
+        // still capture the old, black texture on a cold emulator.
+        await tester.pump(const Duration(milliseconds: 180));
+        await tester.pump();
+        final screenshot = await binding.takeScreenshot(
+          'local-video-texture-first-frame-$attempt',
+        );
+        expect(screenshot, isNotEmpty);
+        pixelEvidence = await _inspectVideoCenterPixels(
+          screenshot,
+          platformViewRect: platformViewRect,
+          logicalViewSize: logicalViewSize,
+        );
+        if (pixelEvidence.nonBlackFraction > .01 &&
+            pixelEvidence.lumaRange > 8) {
+          break;
+        }
+      }
       expect(
         pixelEvidence.nonBlackFraction,
         greaterThan(0.01),
@@ -157,7 +178,7 @@ void main() {
 
       await channel.invokeMethod<void>('pause');
       await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pumpAndSettle();
+      await tester.pump();
     },
   );
 

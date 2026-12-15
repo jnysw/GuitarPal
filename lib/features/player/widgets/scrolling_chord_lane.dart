@@ -15,10 +15,11 @@ class ScrollingChordLane extends StatefulWidget {
     required this.onSeek,
     this.enabled = true,
     this.compact = false,
+    this.pills = false,
   });
   final VideoChordPlayback playback;
   final int positionMs;
-  final bool playing, enabled, compact;
+  final bool playing, enabled, compact, pills;
   final ValueChanged<int> onSeek;
   @override
   State<ScrollingChordLane> createState() => _ScrollingChordLaneState();
@@ -138,33 +139,38 @@ class _ScrollingChordLaneState extends State<ScrollingChordLane> {
       }
       final colors = Theme.of(context).colorScheme;
       final active = data.currentIndex(widget.positionMs);
-      final height = widget.compact ? 46.0 : 58.0;
+      final height = widget.pills
+          ? 36.0
+          : widget.compact
+          ? 46.0
+          : 58.0;
       return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  _follow ? '和弦跟练 · 随播放滚动' : '正在浏览和弦',
-                  style: Theme.of(context).textTheme.labelSmall,
+          if (!widget.pills)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    _follow ? '和弦跟练 · 随播放滚动' : '正在浏览和弦',
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
                 ),
-              ),
-              TextButton(
-                key: const Key('chord_lane_follow'),
-                onPressed: () => setState(() {
-                  _follow = true;
-                  _jumpNext = true;
-                  _queueFollow();
-                }),
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(48, 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                TextButton(
+                  key: const Key('chord_lane_follow'),
+                  onPressed: () => setState(() {
+                    _follow = true;
+                    _jumpNext = true;
+                    _queueFollow();
+                  }),
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(48, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  child: Text(_follow ? '跟随中' : '回到当前'),
                 ),
-                child: Text(_follow ? '跟随中' : '回到当前'),
-              ),
-            ],
-          ),
+              ],
+            ),
           SizedBox(
             height: height,
             child: Stack(
@@ -215,10 +221,23 @@ class _ScrollingChordLaneState extends State<ScrollingChordLane> {
                                 padding: const EdgeInsets.only(right: 2),
                                 child: Material(
                                   key: Key('chord_follow_cell_$i'),
-                                  color: i == active
+                                  color: widget.pills
+                                      ? (i == active
+                                            ? const Color(0xffddd9ff)
+                                            : const Color(0x33111017))
+                                      : i == active
                                       ? colors.primaryContainer
                                       : colors.surface,
-                                  borderRadius: BorderRadius.circular(6),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(
+                                      widget.pills ? 20 : 6,
+                                    ),
+                                    side: widget.pills
+                                        ? const BorderSide(
+                                            color: Color(0x61fcfcfc),
+                                          )
+                                        : BorderSide.none,
+                                  ),
                                   child: InkWell(
                                     onTap:
                                         !widget.enabled ||
@@ -242,7 +261,13 @@ class _ScrollingChordLaneState extends State<ScrollingChordLane> {
                                               fontWeight: i == active
                                                   ? FontWeight.w800
                                                   : FontWeight.w500,
-                                              color: i == active
+                                              color: widget.pills
+                                                  ? (i == active
+                                                        ? const Color(
+                                                            0xff1b1f28,
+                                                          )
+                                                        : Colors.white)
+                                                  : i == active
                                                   ? colors.onPrimaryContainer
                                                   : colors.onSurface,
                                             ),
@@ -259,6 +284,21 @@ class _ScrollingChordLaneState extends State<ScrollingChordLane> {
                     ),
                   ),
                 ),
+                if (!_follow && widget.pills)
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    bottom: 0,
+                    child: FilledButton(
+                      key: const Key('chord_lane_follow'),
+                      onPressed: () => setState(() {
+                        _follow = true;
+                        _jumpNext = true;
+                        _queueFollow();
+                      }),
+                      child: const Text('回到当前'),
+                    ),
+                  ),
                 if (_follow)
                   Positioned(
                     left: _anchor - 1,

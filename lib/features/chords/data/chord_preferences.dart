@@ -59,7 +59,7 @@ class ChordPreferencesStore {
   Future<ChordPreferences> load() async {
     await _tail;
     final file = await _file();
-    if (!await file.exists()) return ChordPreferences();
+    if (!await file.exists()) return ChordPreferences(showDiagrams: true);
     if (await file.length() > 262144) throw const FormatException('指法设置过大');
     return ChordPreferences.fromJson(
       jsonDecode(await file.readAsString()) as Map<String, dynamic>,

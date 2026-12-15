@@ -7,6 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:integration_test/integration_test.dart';
+
+import 'support/practice_screen_capture.dart';
+
 import 'package:guitar_pal/core/database/app_database.dart';
 import 'package:guitar_pal/core/database/database_providers.dart';
 import 'package:guitar_pal/core/platform/practice_audio_recorder.dart';
@@ -83,7 +86,10 @@ void main() {
                 PerformanceTakeStore(() async => root),
               ),
             ],
-            child: MaterialApp.router(routerConfig: router),
+            child: MaterialApp.router(
+              routerConfig: router,
+              debugShowCheckedModeBanner: false,
+            ),
           ),
         );
         await _until(
@@ -93,12 +99,14 @@ void main() {
               .evaluate()
               .isNotEmpty,
         );
+        await capturePracticeScreen(tester, 'stage-list');
         await tester.tap(find.byKey(const Key('performance_compare_select')));
         await tester.pumpAndSettle();
         for (final id in [a.id, b.id]) {
           await tester.tap(find.byKey(Key('performance_select_$id')));
           await tester.pumpAndSettle();
         }
+        await capturePracticeScreen(tester, 'stage-select');
         await tester.tap(find.byKey(const Key('performance_compare_open')));
         await _until(
           tester,
@@ -107,6 +115,7 @@ void main() {
               find.byType(LinearProgressIndicator).evaluate().isEmpty,
         );
         expect((await audio.playbackSnapshot()).isPlaying, isFalse);
+        await capturePracticeScreen(tester, 'stage-compare');
         final slider = tester.widget<Slider>(
           find.byKey(const Key('performance_compare_position')),
         );

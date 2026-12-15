@@ -73,6 +73,22 @@ class PracticeSegmentService {
     return updated;
   }
 
+  /// A note edit never restores a stale title, loop range or playback speed.
+  Future<void> updateNote(PracticeSegment segment, String? note) async {
+    final latest = await _repository.getById(segment.id);
+    if (latest == null || latest.sourceId != segment.sourceId) {
+      throw const FormatException('该片段已不存在');
+    }
+    if (latest.note != segment.note) {
+      throw const FormatException('笔记已更新，请重新打开后编辑');
+    }
+    final text = _normalizeNote(note);
+    if (latest.note == text) return;
+    await _repository.save(
+      latest.copyWith(note: text, updatedAt: _clock().toUtc()),
+    );
+  }
+
   Future<void> delete(PracticeSegment segment) {
     return _repository.delete(segment.id);
   }

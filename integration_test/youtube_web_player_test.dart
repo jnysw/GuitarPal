@@ -3,10 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
+
+import 'support/practice_screen_capture.dart';
+
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:guitar_pal/core/database/app_database.dart';
 import 'package:guitar_pal/core/database/database_providers.dart';
-import 'package:guitar_pal/domain/practice_source/practice_source.dart' as domain;
+import 'package:guitar_pal/domain/practice_source/practice_source.dart'
+    as domain;
 import 'package:guitar_pal/features/library/data/drift_practice_source_repository.dart';
 import 'package:guitar_pal/features/player/presentation/fullscreen_practice_actions.dart';
 import 'package:guitar_pal/features/player/practice_player_screen.dart';
@@ -41,7 +45,10 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [databaseProvider.overrideWithValue(database)],
-            child: MaterialApp(home: PracticePlayerScreen(source: source)),
+            child: MaterialApp(
+              debugShowCheckedModeBanner: false,
+              home: PracticePlayerScreen(source: source),
+            ),
           ),
         );
 
@@ -66,6 +73,16 @@ void main() {
 
         final play = find.byTooltip('播放');
         await _wait(tester, () => play.hitTestable().evaluate().isNotEmpty);
+        await _wait(
+          tester,
+          () =>
+              tester
+                  .widget<IconButton>(
+                    find.byKey(const Key('youtube_play_pause')),
+                  )
+                  .onPressed !=
+              null,
+        );
         await tester.tap(play);
         final pause = find.byTooltip('暂停');
         await _wait(tester, () => pause.hitTestable().evaluate().isNotEmpty);
@@ -79,8 +96,12 @@ void main() {
           await tester.tap(target);
         }
 
+        final speedButton = find.byKey(const Key('practice_speed_settings'));
+        await tapWhenVisible(speedButton);
         await tapWhenVisible(slow);
         await _wait(tester, () => tester.widget<ChoiceChip>(slow).selected);
+        Navigator.of(tester.element(slow)).pop();
+        await _wait(tester, () => slow.evaluate().isEmpty);
 
         final progress = find.byType(PracticeSegmentProgressSlider);
         PracticeSegmentProgressSlider slider() =>
@@ -95,13 +116,14 @@ void main() {
         }
 
         await seekTo(5000);
-        final a = find.widgetWithText(OutlinedButton, 'A 未设置');
+        final a = find.byKey(const Key('youtube_set_loop_a'));
         await tapWhenVisible(a);
         await seekTo(10000);
-        final b = find.widgetWithText(OutlinedButton, 'B 未设置');
+        final b = find.byKey(const Key('youtube_set_loop_b'));
         await tapWhenVisible(b);
-        final loop = find.widgetWithText(SwitchListTile, '循环播放区间');
-        await _wait(tester, () => tester.widget<SwitchListTile>(loop).value);
+        final loop = find.byKey(const Key('practice_loop_switch'));
+        await _wait(tester, () => tester.widget<Switch>(loop).value);
+        await capturePracticeScreen(tester, 'online-loop');
         await tapWhenVisible(play);
         await _wait(tester, () => slider().position.inMilliseconds < 8000);
 
@@ -147,8 +169,13 @@ void main() {
           greaterThan(slider().activeLoop!.start!),
         );
         await tapWhenVisible(exit);
-        await _wait(tester, () => slow.evaluate().isNotEmpty);
+        await _wait(
+          tester,
+          () => speedButton.hitTestable().evaluate().isNotEmpty,
+        );
         expect(tester.element(surface), same(element));
+        await tapWhenVisible(speedButton);
+        await _wait(tester, () => slow.hitTestable().evaluate().isNotEmpty);
         expect(tester.widget<ChoiceChip>(slow).selected, isTrue);
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());

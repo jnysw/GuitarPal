@@ -6,12 +6,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../domain/practice_segment/practice_segment.dart';
 import '../../../media/playback/local_video_playback_controller.dart';
-import '../../segments/presentation/practice_segment_card.dart';
-import '../../segments/presentation/practice_segment_progress_slider.dart';
-import '../../segments/presentation/practice_segment_timecode.dart';
-import 'playback_volume_control.dart';
+import '../../../app/practice_design/practice_design.dart';
+import 'practice_segment_panel.dart';
+import 'practice_transport_bar.dart';
+import '../../recordings/presentation/practice_recording_panel.dart';
+import 'practice_volume_button.dart';
+import '../presentation/fullscreen_practice_actions.dart';
 import 'precise_playback_speed_control.dart';
 import 'video_analysis_activity.dart';
+import 'chord_track_provider.dart';
+import 'loop_waveform.dart';
+import '../../audio_tools/domain/legacy_algorithm_models.dart';
 
 /// One transport and persistent in-page tools; switching tools never replaces a player.
 class PracticeWorkspace extends StatefulWidget {
@@ -21,7 +26,6 @@ class PracticeWorkspace extends StatefulWidget {
     required this.segments,
     required this.selectedSection,
     required this.onSelectSection,
-    required this.recordingPanel,
     required this.onSaveSegment,
     required this.onActivateSegment,
     required this.onEditSegment,
@@ -29,20 +33,25 @@ class PracticeWorkspace extends StatefulWidget {
     this.analysisPanel,
     this.analysisActivity,
     this.onOpenAnalysisActivity,
+    this.recordingPanel,
     this.chordStrip,
+    this.tracks = const [],
     this.recordingActive = false,
     this.keyboardVisible = false,
+    this.showTransport = true,
+    this.onPlaySegment,
   });
   final LocalVideoPlaybackController controller;
   final AsyncValue<List<PracticeSegment>> segments;
   final int selectedSection;
   final ValueChanged<int> onSelectSection;
-  final Widget recordingPanel;
-  final Widget? analysisPanel, chordStrip;
+  final Widget? recordingPanel, analysisPanel, chordStrip;
+  final List<ChordTrack> tracks;
   final ValueListenable<VideoAnalysisActivity?>? analysisActivity;
   final VoidCallback? onOpenAnalysisActivity;
-  final bool recordingActive, keyboardVisible;
+  final bool recordingActive, keyboardVisible, showTransport;
   final VoidCallback onSaveSegment;
+  final ValueChanged<PracticeSegment>? onPlaySegment;
   final ValueChanged<PracticeSegment> onActivateSegment,
       onEditSegment,
       onDeleteSegment;
@@ -68,137 +77,104 @@ class _PracticeWorkspaceState extends State<PracticeWorkspace> {
 
   @override
   Widget build(BuildContext context) {
-    final controller = widget.controller, segments = widget.segments;
-    final selectedSection = widget.selectedSection,
-        onSelectSection = widget.onSelectSection;
-    final recordingPanel = widget.recordingPanel,
-        analysisPanel = widget.analysisPanel,
-        chordStrip = widget.chordStrip;
-    final recordingActive = widget.recordingActive,
-        onSaveSegment = widget.onSaveSegment;
-    final onActivateSegment = widget.onActivateSegment,
-        onEditSegment = widget.onEditSegment,
-        onDeleteSegment = widget.onDeleteSegment;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final short = constraints.maxHeight < 340 || widget.keyboardVisible;
-        final colors = Theme.of(context).colorScheme;
-        Widget scroll(int index, String key, Widget child) =>
-            SingleChildScrollView(
-              key: ValueKey(key),
-              controller: _scrollControllers[index],
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 28),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 680),
-                  child: child,
-                ),
-              ),
-            );
+    final c = widget.controller;
+    final sections = [
+      0,
+      if (widget.analysisPanel != null) 1,
+      if (widget.recordingPanel != null) 2,
+      3,
+    ];
+    final index = sections.contains(widget.selectedSection)
+        ? widget.selectedSection
+        : 0;
+    final labels = const ['循环', '音频', '录音', '片段'];
+    Widget scroll(int i, String key, Widget child) => SingleChildScrollView(
+      key: ValueKey(key),
+      controller: _scrollControllers[i],
+      primary: false,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.only(top: 8, bottom: 4),
+      child: child,
+    );
+    final layout = LayoutBuilder(
+      builder: (context, box) {
+        final showTransport =
+            widget.showTransport &&
+            box.maxHeight >= 170 &&
+            !(box.maxHeight < 240 && widget.keyboardVisible);
+        final compact = box.maxHeight < 330;
+        final waves = widget.tracks
+            .map((track) => track.playback.binding)
+            .where((b) => b.waveform.isNotEmpty);
+        final range = c.loopController.range;
+        final waveform =
+            waves
+                .where(
+                  (b) =>
+                      range != null &&
+                      b.startMs <= range.start.inMilliseconds &&
+                      b.endMs >= range.end.inMilliseconds,
+                )
+                .firstOrNull ??
+            waves
+                .where(
+                  (b) =>
+                      c.position.inMilliseconds >= b.startMs &&
+                      c.position.inMilliseconds <= b.endMs,
+                )
+                .firstOrNull;
+        final showChords =
+            widget.chordStrip != null &&
+            !widget.keyboardVisible &&
+            box.maxHeight >= 328;
         return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (!(constraints.maxHeight < 220 && widget.keyboardVisible))
-              _PracticeTransport(
-                controller: controller,
-                segments: segments.asData?.value ?? const [],
-                onActivateSegment: onActivateSegment,
+            if (showChords)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: widget.chordStrip,
               ),
-            if (chordStrip != null && !short) chordStrip,
-            DecoratedBox(
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(color: colors.outlineVariant),
-                ),
+            if (box.maxHeight >= 100)
+              PracticeTabs(
+                labels: [for (final i in sections) labels[i]],
+                keys: [for (final i in sections) Key('practice_section_$i')],
+                index: sections.indexOf(index),
+                accent: !widget.showTransport,
+                disabled: {
+                  if (widget.recordingActive)
+                    for (final (position, i) in sections.indexed)
+                      if (i != 2) position,
+                },
+                onSelected: (position) =>
+                    widget.onSelectSection(sections[position]),
               ),
-              child: Row(
-                children: [
-                  for (final entry in [
-                    (0, '循环', Icons.repeat_rounded),
-                    if (analysisPanel != null)
-                      (1, '音频', Icons.graphic_eq_rounded),
-                    (2, '录音', Icons.mic_none_rounded),
-                    (3, '片段', Icons.bookmarks_outlined),
-                  ])
-                    Expanded(
-                      child: Semantics(
-                        selected: selectedSection == entry.$1,
-                        button: true,
-                        child: Tooltip(
-                          message: entry.$2 == '音频' ? '和弦与分轨' : entry.$2,
-                          child: InkWell(
-                            key: Key('practice_section_${entry.$1}'),
-                            onTap: recordingActive && entry.$1 != 2
-                                ? null
-                                : () => onSelectSection(entry.$1),
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(vertical: 10),
-                              decoration: BoxDecoration(
-                                color: selectedSection == entry.$1
-                                    ? colors.primaryContainer.withValues(
-                                        alpha: .45,
-                                      )
-                                    : null,
-                                border: Border(
-                                  bottom: BorderSide(
-                                    width: 2,
-                                    color: selectedSection == entry.$1
-                                        ? colors.primary
-                                        : Colors.transparent,
-                                  ),
-                                ),
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Icon(
-                                    entry.$3,
-                                    size: 18,
-                                    color: selectedSection == entry.$1
-                                        ? colors.primary
-                                        : colors.onSurfaceVariant,
-                                  ),
-                                  const SizedBox(width: 4),
-                                  Flexible(
-                                    child: Text(
-                                      entry.$2,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 13,
-                                        fontWeight: selectedSection == entry.$1
-                                            ? FontWeight.w700
-                                            : FontWeight.w400,
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            if (analysisPanel != null && !widget.keyboardVisible)
-              if (widget.analysisActivity case final activity?)
-                ValueListenableBuilder<VideoAnalysisActivity?>(
-                  valueListenable: activity,
-                  builder: (context, current, _) {
-                    if (current == null) return const SizedBox.shrink();
-                    return Semantics(
-                      liveRegion: true,
+            if (widget.analysisPanel != null &&
+                !widget.keyboardVisible &&
+                box.maxHeight >= 236 &&
+                widget.analysisActivity != null)
+              ValueListenableBuilder<VideoAnalysisActivity?>(
+                valueListenable: widget.analysisActivity!,
+                builder: (context, current, _) {
+                  if (current == null ||
+                      (current.stage ==
+                              VideoAnalysisActivityStage.resultAvailable &&
+                          current.operation == AlgorithmOperation.chords &&
+                          widget.tracks.any(
+                            (t) => t.task.id == current.taskId,
+                          ))) {
+                    return const SizedBox.shrink();
+                  }
+                  return Semantics(
+                    liveRegion: true,
+                    child: SizedBox(
+                      height: 36,
                       child: TextButton(
                         key: const Key('practice_audio_activity'),
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
-                          disabledForegroundColor: colors.onSurfaceVariant,
-                        ),
-                        onPressed: recordingActive
+                        onPressed: widget.recordingActive
                             ? null
                             : widget.onOpenAnalysisActivity ??
-                                  () => onSelectSection(1),
+                                  () => widget.onSelectSection(1),
                         child: Row(
                           children: [
                             const Icon(Icons.graphic_eq_rounded, size: 16),
@@ -210,416 +186,153 @@ class _PracticeWorkspaceState extends State<PracticeWorkspace> {
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
-                            if (!recordingActive)
-                              const Icon(Icons.chevron_right, size: 18),
+                            if (!widget.recordingActive)
+                              const Icon(Icons.chevron_right_rounded, size: 18),
                           ],
                         ),
                       ),
-                    );
-                  },
-                ),
+                    ),
+                  );
+                },
+              ),
             Expanded(
               child: IndexedStack(
-                index: selectedSection,
+                key: const ValueKey('persistent_practice_panels'),
+                index: index,
                 sizing: StackFit.expand,
                 children: [
                   scroll(
                     0,
                     'practice_loop_scroll',
-                    _PracticeLoopCard(
-                      controller: controller,
-                      onSave: onSaveSegment,
+                    PracticeLoopPanel(
+                      loop: c.loopController,
+                      ready: c.isReady && c.duration > Duration.zero,
+                      onSetA: c.setLoopStart,
+                      onSetB: c.setLoopEnd,
+                      onToggle: c.setLoopEnabled,
+                      onClear: c.clearLoop,
+                      onSave: widget.onSaveSegment,
+                      waveform:
+                          waveform != null &&
+                              widget.showTransport &&
+                              box.maxHeight >= 396
+                          ? LoopWaveform(binding: waveform, controller: c)
+                          : null,
+                      landscape: !widget.showTransport,
                     ),
                   ),
                   scroll(
                     1,
                     'practice_audio_scroll',
-                    analysisPanel ?? const SizedBox.shrink(),
+                    widget.analysisPanel ?? const SizedBox.shrink(),
                   ),
-                  scroll(2, 'practice_recording_scroll', recordingPanel),
+                  TickerMode(
+                    enabled: index == 2,
+                    child:
+                        widget.recordingPanel is PracticeRecordingPanel &&
+                            (widget.recordingPanel! as PracticeRecordingPanel)
+                                .studio
+                        ? Padding(
+                            padding: const EdgeInsets.only(top: 9, bottom: 5),
+                            child: widget.recordingPanel,
+                          )
+                        : scroll(
+                            2,
+                            'practice_recording_scroll',
+                            widget.recordingPanel ?? const SizedBox.shrink(),
+                          ),
+                  ),
                   scroll(
                     3,
                     'practice_segments_scroll',
-                    _PracticeSegments(
-                      segments: segments,
-                      canSave: controller.loopController.range != null,
-                      onSave: onSaveSegment,
-                      onActivate: onActivateSegment,
-                      onEdit: onEditSegment,
-                      onDelete: onDeleteSegment,
+                    PracticeSegmentPanel(
+                      loop: c.loopController,
+                      duration: c.duration,
+                      playing: c.isPlaying,
+                      onPause: c.pause,
+                      segments: widget.segments,
+                      onSave: widget.onSaveSegment,
+                      onActivate: widget.onActivateSegment,
+                      onPlay: widget.onPlaySegment,
+                      onEdit: widget.onEditSegment,
+                      onDelete: widget.onDeleteSegment,
+                      landscape: !widget.showTransport,
                     ),
                   ),
                 ],
               ),
             ),
+            if (showTransport) ...[
+              const SizedBox(height: 6),
+              PracticeTransport(
+                controller: c,
+                segments: widget.segments.asData?.value ?? const [],
+                compact: compact,
+                onActivateSegment: widget.onActivateSegment,
+              ),
+            ],
           ],
         );
       },
     );
+    return layout;
   }
 }
 
-class _PracticeTransport extends StatelessWidget {
-  const _PracticeTransport({
+class PracticeTransport extends StatelessWidget {
+  const PracticeTransport({
+    super.key,
+    this.landscape = false,
+    this.inline = false,
+    this.compact = false,
     required this.controller,
     required this.segments,
     required this.onActivateSegment,
   });
+  final bool landscape, inline, compact;
   final LocalVideoPlaybackController controller;
   final List<PracticeSegment> segments;
   final ValueChanged<PracticeSegment> onActivateSegment;
-  Future<void> _settings(BuildContext context, {required bool speed}) =>
-      showModalBottomSheet<void>(
+  @override
+  Widget build(BuildContext context) {
+    final ready = controller.isReady && controller.duration > Duration.zero;
+    return PracticeTransportBar(
+      id: 'local_video',
+      ready: ready,
+      loopController: controller.loopController,
+      position: controller.position,
+      duration: controller.duration,
+      segments: segments,
+      onActivateSegment: onActivateSegment,
+      onPlayPause: !ready
+          ? null
+          : (controller.isPlaying ? controller.pause : controller.play),
+      isPlaying: controller.isPlaying,
+      speed: controller.speed,
+      playerError: controller.playerError,
+      seek: controller.seek,
+      previewPosition: controller.previewPosition,
+      extraAction: PracticeVolumeButton(
+        player: controller,
+        enabled: () =>
+            controller.isReady && controller.duration > Duration.zero,
+        volume: () => controller.volume,
+        onChanged: controller.previewVolume,
+        onChangeEnd: (v) => unawaited(controller.setVolume(v)),
+      ),
+      onSpeed: () => showPracticeSpeedSheet(
         context: context,
-        useSafeArea: true,
-        isScrollControlled: true,
-        builder: (context) => Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.viewInsetsOf(context).bottom,
-          ),
-          child: SingleChildScrollView(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
-              child: AnimatedBuilder(
-                animation: controller,
-                builder: (context, _) => Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            speed ? '调节练习倍速' : '调节音量',
-                            style: Theme.of(context).textTheme.titleLarge,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: '关闭播放设置',
-                          onPressed: () => Navigator.pop(context),
-                          icon: const Icon(Icons.close),
-                        ),
-                      ],
-                    ),
-                    if (speed)
-                      PrecisePlaybackSpeedControl(
-                        value: controller.speed,
-                        enabled: controller.isReady,
-                        onChanged: (_) {},
-                        onChangeEnd: (value) =>
-                            unawaited(controller.setSpeed(value)),
-                      )
-                    else
-                      PlaybackVolumeControl(
-                        value: controller.volume,
-                        enabled: controller.isReady,
-                        onChanged: controller.previewVolume,
-                        onChangeEnd: (value) =>
-                            unawaited(controller.setVolume(value)),
-                      ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      );
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final ready = controller.isReady && controller.duration > Duration.zero;
-    return Material(
-      color: colors.surface,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 2, 12, 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (controller.playerError case final error?)
-              Text(error, maxLines: 2, style: TextStyle(color: colors.error))
-            else if (!controller.isReady || !controller.hasVideoFrame)
-              Text(
-                controller.isReady ? '正在渲染视频画面…' : '正在读取视频…',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            PracticeSegmentProgressSlider(
-              duration: controller.duration,
-              position: controller.position,
-              segments: segments,
-              enabled: ready,
-              sliderKey: const Key('local_video_position_slider'),
-              onChanged: (v) =>
-                  controller.previewPosition(Duration(milliseconds: v.round())),
-              onChangeEnd: (v) =>
-                  controller.seek(Duration(milliseconds: v.round())),
-              onSegmentTap: onActivateSegment,
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    _time(controller.position),
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                  Text(
-                    _time(controller.duration),
-                    style: Theme.of(context).textTheme.labelSmall,
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 2),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                SizedBox(
-                  width: 64,
-                  child: TextButton(
-                    key: const Key('practice_speed_settings'),
-                    onPressed: ready
-                        ? () => _settings(context, speed: true)
-                        : null,
-                    child: FittedBox(
-                      child: Text('${controller.speed.toStringAsFixed(2)}×'),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  tooltip: '后退 5 秒',
-                  onPressed: ready
-                      ? () =>
-                            controller.seekRelative(const Duration(seconds: -5))
-                      : null,
-                  icon: const Icon(Icons.replay_5_rounded),
-                ),
-                IconButton.filled(
-                  key: const Key('local_video_play_pause'),
-                  tooltip: controller.isPlaying ? '暂停' : '播放',
-                  iconSize: 30,
-                  constraints: const BoxConstraints(
-                    minWidth: 52,
-                    minHeight: 48,
-                  ),
-                  onPressed: ready
-                      ? () => controller.isPlaying
-                            ? controller.pause()
-                            : controller.play()
-                      : null,
-                  icon: Icon(
-                    controller.isPlaying
-                        ? Icons.pause_rounded
-                        : Icons.play_arrow_rounded,
-                  ),
-                ),
-                IconButton(
-                  tooltip: '前进 5 秒',
-                  onPressed: ready
-                      ? () =>
-                            controller.seekRelative(const Duration(seconds: 5))
-                      : null,
-                  icon: const Icon(Icons.forward_5_rounded),
-                ),
-                SizedBox(
-                  width: 64,
-                  child: IconButton(
-                    key: const Key('practice_volume_settings'),
-                    tooltip: '调节音量',
-                    onPressed: ready
-                        ? () => _settings(context, speed: false)
-                        : null,
-                    icon: Icon(
-                      controller.volume == 0
-                          ? Icons.volume_off_rounded
-                          : Icons.volume_up_rounded,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ],
+        player: controller,
+        buildControl: (_) => PrecisePlaybackSpeedControl(
+          value: controller.speed,
+          enabled: controller.isReady,
+          onChanged: (_) {},
+          onChangeEnd: (v) => unawaited(controller.setSpeed(v)),
         ),
       ),
+      compact: compact,
+      inline: inline,
+      landscape: landscape,
     );
   }
 }
-
-class _PracticeLoopCard extends StatelessWidget {
-  const _PracticeLoopCard({required this.controller, required this.onSave});
-  final LocalVideoPlaybackController controller;
-  final VoidCallback onSave;
-  @override
-  Widget build(BuildContext context) {
-    final loop = controller.loopController;
-    final ready = controller.isReady && controller.duration > Duration.zero;
-    return Card.filled(
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              '反复练好这一段',
-              style: Theme.of(context).textTheme.titleMedium
-                  ?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            const Text('播放到目标位置设定 A、B 点，即可循环练习。'),
-            const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    key: const Key('local_video_set_loop_a'),
-                    onPressed: ready ? controller.setLoopStart : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Column(
-                        children: [
-                          const Text('设为 A'),
-                          FittedBox(
-                            child: Text(
-                              loop.start == null
-                                  ? '起点'
-                                  : formatPracticeTimecode(loop.start!),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: OutlinedButton(
-                    key: const Key('local_video_set_loop_b'),
-                    onPressed: ready
-                        ? () {
-                            if (!controller.setLoopEnd()) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('B 点必须晚于 A 点')),
-                              );
-                            }
-                          }
-                        : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                      child: Column(
-                        children: [
-                          const Text('设为 B'),
-                          FittedBox(
-                            child: Text(
-                              loop.end == null
-                                  ? '终点'
-                                  : formatPracticeTimecode(loop.end!),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('循环播放区间'),
-              subtitle: Text('已完成 ${loop.completedLoops} 次'),
-              value: loop.enabled,
-              onChanged: ready && loop.range != null
-                  ? controller.setLoopEnabled
-                  : null,
-            ),
-            Wrap(
-              alignment: WrapAlignment.spaceBetween,
-              spacing: 8,
-              children: [
-                TextButton.icon(
-                  onPressed: loop.range == null ? null : controller.clearLoop,
-                  icon: const Icon(Icons.restart_alt),
-                  label: const Text('清除区间'),
-                ),
-                FilledButton.tonalIcon(
-                  key: const Key('local_video_save_loop_segment'),
-                  onPressed: loop.range == null ? null : onSave,
-                  icon: const Icon(Icons.bookmark_add_outlined),
-                  label: const Text('保存为片段'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PracticeSegments extends StatelessWidget {
-  const _PracticeSegments({
-    required this.segments,
-    required this.canSave,
-    required this.onSave,
-    required this.onActivate,
-    required this.onEdit,
-    required this.onDelete,
-  });
-  final AsyncValue<List<PracticeSegment>> segments;
-  final bool canSave;
-  final VoidCallback onSave;
-  final ValueChanged<PracticeSegment> onActivate, onEdit, onDelete;
-  @override
-  Widget build(BuildContext context) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Text(
-        '我的练习片段',
-        style: Theme.of(context).textTheme.titleMedium
-            ?.copyWith(fontWeight: FontWeight.w700),
-      ),
-      const SizedBox(height: 8),
-      FilledButton.tonalIcon(
-        key: const Key('local_video_save_loop_segment'),
-        onPressed: canSave ? onSave : null,
-        icon: const Icon(Icons.bookmark_add_outlined),
-        label: const Text('保存当前区间'),
-      ),
-      const SizedBox(height: 12),
-      segments.when(
-        loading: () => const LinearProgressIndicator(),
-        error: (_, _) => const Text('暂时无法读取已保存片段'),
-        data: (items) => items.isEmpty
-            ? const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: Column(
-                  children: [
-                    Icon(Icons.bookmarks_outlined, size: 36),
-                    SizedBox(height: 12),
-                    Text('还没有练习片段'),
-                    SizedBox(height: 4),
-                    Text(
-                      '在「循环」中设置 A、B 点并保存，下次可直接回到这一段。',
-                      textAlign: TextAlign.center,
-                    ),
-                  ],
-                ),
-              )
-            : Column(
-                children: [
-                  for (final segment in items)
-                    PracticeSegmentCard(
-                      cardKey: ValueKey('local_segment_${segment.id}'),
-                      segment: segment,
-                      onOpen: () => onActivate(segment),
-                      onEdit: () => onEdit(segment),
-                      onDelete: () => onDelete(segment),
-                    ),
-                ],
-              ),
-      ),
-    ],
-  );
-}
-
-String _time(Duration value) =>
-    '${value.inMinutes.toString().padLeft(2, '0')}:${(value.inSeconds % 60).toString().padLeft(2, '0')}';

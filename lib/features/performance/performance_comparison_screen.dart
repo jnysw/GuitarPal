@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+
+import 'presentation/light_glass.dart';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../recordings/practice_recording_providers.dart';
@@ -36,8 +39,8 @@ class PerformanceComparisonRouteScreen extends ConsumerWidget {
       .watch(performanceComparisonProvider(ids))
       .when(
         loading: () =>
-            const Scaffold(body: Center(child: CircularProgressIndicator())),
-        error: (e, _) => Scaffold(
+            const GlassPage(body: Center(child: CircularProgressIndicator())),
+        error: (e, _) => GlassPage(
           appBar: AppBar(title: const Text('演奏对比')),
           body: Padding(
             padding: const EdgeInsets.all(24),
@@ -145,112 +148,187 @@ class _ComparisonState extends ConsumerState<PerformanceComparisonScreen>
       onPopInvokedWithResult: (popped, _) {
         if (!popped) unawaited(_leave());
       },
-      child: Scaffold(
+      child: GlassPage(
         appBar: AppBar(
           title: const Text('演奏对比'),
           leading: BackButton(onPressed: _leave),
         ),
-        body: SafeArea(
-          child: AnimatedBuilder(
-            animation: _controller,
-            builder: (context, _) {
-              final c = _controller;
-              final enabled = !c.busy && c.error == null && !_leaving;
-              return ListView(
-                padding: const EdgeInsets.all(20),
-                children: [
-                  Text(
-                    '听见不同时间的自己',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  const SizedBox(height: 8),
-                  const Text('选择 A 或 B，从原曲对应位置轮流回听。仅播放原始麦克风录音。'),
-                  const SizedBox(height: 16),
-                  for (var i = 0; i < 2; i++)
-                    Card(
-                      color: c.active == i
-                          ? Theme.of(context).colorScheme.secondaryContainer
-                          : null,
-                      child: ListTile(
-                        key: Key('performance_compare_$i'),
-                        selected: c.active == i,
-                        enabled: enabled,
-                        leading: Text(
-                          i == 0 ? 'A' : 'B',
-                          style: Theme.of(context).textTheme.headlineSmall,
-                        ),
-                        title: Text(pair.entry(i).recording.title),
-                        subtitle: Text(
-                          '${_date(pair.entry(i).take.createdAt)}\n'
-                          '${pair.entry(i).take.preset.speed.toStringAsFixed(2)}× 录制 · '
-                          '${_time(pair.entry(i).take.durationMs)}',
-                        ),
-                        trailing: c.active == i
-                            ? const Icon(Icons.hearing)
-                            : const Icon(Icons.swap_horiz),
-                        onTap: enabled ? () => c.select(i) : null,
+        body: AnimatedBuilder(
+          animation: _controller,
+          builder: (context, _) {
+            final c = _controller;
+            final enabled = !c.busy && c.error == null && !_leaving;
+            final active = c.active == 0 ? 'A' : 'B';
+            final entry = pair.entry(c.active);
+            return GlassScroll(
+              footer: OutlinedButton(
+                onPressed: _leave,
+                child: const Text('返回演奏录音'),
+              ),
+              children: [
+                const GlassCopy('听见不同时间的自己', heading: true),
+                const SizedBox(height: 6),
+                const GlassCopy('切换 A 和 B，按同一首歌的相同位置回听麦克风录音。'),
+                const SizedBox(height: 16),
+                LayoutBuilder(
+                  builder: (context, box) {
+                    final compact =
+                        box.maxWidth < 290 ||
+                        MediaQuery.textScalerOf(context).scale(14) > 19;
+                    final options = [
+                      for (var index = 0; index < 2; index++)
+                        _option(index, enabled),
+                    ];
+                    return compact
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              options.first,
+                              const SizedBox(height: 8),
+                              options.last,
+                            ],
+                          )
+                        : Row(
+                            children: [
+                              Expanded(child: options.first),
+                              const SizedBox(width: 10),
+                              Expanded(child: options.last),
+                            ],
+                          );
+                  },
+                ),
+                const SizedBox(height: 12),
+                GlassPanel(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      GlassCopy(
+                        '$active  ·  ${entry.recording.title}',
+                        heading: true,
                       ),
-                    ),
-                  if (c.busy) const LinearProgressIndicator(),
-                  if (c.error != null)
-                    Text(
-                      c.error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+                      const SizedBox(height: 6),
+                      GlassCopy(
+                        '共同原曲区间 ${_time(pair.startMs)} – ${_time(pair.endMs)}',
                       ),
-                    ),
-                  const SizedBox(height: 16),
-                  Text('共同原曲区间 ${_time(pair.startMs)}–${_time(pair.endMs)}'),
-                  Slider(
-                    key: const Key('performance_compare_position'),
-                    min: pair.startMs.toDouble(),
-                    max: pair.endMs.toDouble(),
-                    value: (_drag ?? c.sourceMs.toDouble()).clamp(
-                      pair.startMs.toDouble(),
-                      pair.endMs.toDouble(),
-                    ),
-                    semanticFormatterCallback: (v) => '原曲 ${_time(v.round())}',
-                    onChanged: enabled
-                        ? (v) => setState(() => _drag = v)
-                        : null,
-                    onChangeEnd: (v) {
-                      setState(() => _drag = null);
-                      unawaited(c.seek(v.round()));
-                    },
+                      if (c.busy) const LinearProgressIndicator(),
+                      if (c.error != null) GlassCopy(c.error!, error: true),
+                      const SizedBox(height: 18),
+                      Slider(
+                        key: const Key('performance_compare_position'),
+                        min: pair.startMs.toDouble(),
+                        max: pair.endMs.toDouble(),
+                        value: (_drag ?? c.sourceMs.toDouble()).clamp(
+                          pair.startMs.toDouble(),
+                          pair.endMs.toDouble(),
+                        ),
+                        semanticFormatterCallback: (v) =>
+                            '原曲 ${_time(v.round())}',
+                        onChanged: enabled
+                            ? (v) => setState(() => _drag = v)
+                            : null,
+                        onChangeEnd: (v) {
+                          setState(() => _drag = null);
+                          unawaited(c.seek(v.round()));
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                      GlassCopy(
+                        '原曲 ${_time((_drag ?? c.sourceMs).round())}  ·  ${entry.take.preset.speed.toStringAsFixed(2)}×',
+                        center: true,
+                      ),
+                      const SizedBox(height: 10),
+                      Center(
+                        child: FilledButton.icon(
+                          key: const Key('performance_compare_play'),
+                          onPressed: enabled ? c.toggle : null,
+                          icon: Icon(
+                            c.playing ? Icons.pause : Icons.play_arrow,
+                          ),
+                          label: Text(c.playing ? '暂停对比' : '播放 $active'),
+                        ),
+                      ),
+                    ],
                   ),
-                  Text(
-                    '原曲 ${_time((_drag ?? c.sourceMs).round())} · 当前 ${c.active == 0 ? 'A' : 'B'}',
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    key: const Key('performance_compare_play'),
-                    onPressed: enabled ? c.toggle : null,
-                    icon: Icon(c.playing ? Icons.pause : Icons.play_arrow),
-                    label: Text(
-                      c.playing ? '暂停对比' : '播放 ${c.active == 0 ? 'A' : 'B'}',
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  const Text('回听音量'),
-                  Slider(
-                    key: const Key('performance_compare_volume'),
+                ),
+                const SizedBox(height: 12),
+                GlassPanel(
+                  child: GlassLevel(
+                    '回听音量',
+                    sliderKey: const Key('performance_compare_volume'),
                     value: c.volume,
                     onChanged: enabled
                         ? (v) => unawaited(c.setVolume(v))
                         : null,
                   ),
-                  if (pair.differentSpeeds)
-                    const Text('两次录制的倍速不同，保留各自录制时的速度；切换时对齐原曲位置，不自动变速。'),
-                  const SizedBox(height: 12),
-                  const Text(
-                    '位置沿用各次录音的起点估计与已保存试听对齐。耳机、编码和演奏起拍仍可能有误差；可先在单条演奏回听中调整并保存。',
+                ),
+                const SizedBox(height: 12),
+                if (pair.differentSpeeds)
+                  const GlassCopy('两次录制的倍速不同，切换后会保留各自的录制速度。'),
+                const GlassCopy('对比沿用录音起点估计和已保存的对齐设置。可在单条录音的回听页微调。不计入练习时长。'),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _option(int index, bool enabled) {
+    final selected = index == _controller.active;
+    final entry = widget.comparison.entry(index);
+    final color = selected ? Colors.white : StageGlass.ink;
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: enabled,
+      child: Material(
+        color: selected ? StageGlass.ink : StageGlass.panel,
+        borderRadius: StageGlass.radius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: Key('performance_compare_$index'),
+          onTap: enabled ? () => _controller.select(index) : null,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      index == 0 ? 'A' : 'B',
+                      style: TextStyle(
+                        color: color,
+                        fontWeight: FontWeight.w800,
+                        fontSize: 24,
+                      ),
+                    ),
+                    const Spacer(),
+                    if (selected)
+                      const Icon(
+                        Icons.graphic_eq_rounded,
+                        color: StageGlass.lime,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  entry.recording.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: color,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 15,
                   ),
-                  const SizedBox(height: 8),
-                  const Text('回听不累计练习时长，不修改录音，也不生成评分。'),
-                ],
-              );
-            },
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _date(entry.take.createdAt),
+                  style: TextStyle(color: color, fontSize: 12),
+                ),
+              ],
+            ),
           ),
         ),
       ),

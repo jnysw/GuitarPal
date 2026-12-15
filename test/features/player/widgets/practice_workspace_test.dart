@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:guitar_pal/features/audio_tools/domain/legacy_algorithm_models.dart';
 import 'package:guitar_pal/features/player/widgets/practice_workspace.dart';
+import 'package:guitar_pal/features/player/widgets/local_practice_frame.dart';
+import 'package:guitar_pal/features/player/widgets/practice_chord_board.dart';
 import 'package:guitar_pal/features/player/widgets/precise_playback_speed_control.dart';
 import 'package:guitar_pal/features/player/widgets/playback_volume_control.dart';
 import 'package:guitar_pal/features/player/widgets/video_analysis_activity.dart';
@@ -57,6 +59,112 @@ void main() {
   }
 
   testWidgets(
+    'video cue toggles the same player and vanishes after the first play',
+    (tester) async {
+      final c = await ready();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SizedBox(
+              height: 170,
+              width: 300,
+              child: AnimatedBuilder(
+                animation: c,
+                builder: (_, _) => PracticeVideoCue(
+                  controller: c,
+                  initial: c.position == Duration.zero,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final tap = find.byKey(const Key('practice_video_tap'));
+      expect(find.text('轻点播放'), findsOneWidget);
+      await tester.tap(tap);
+      await tester.pump();
+      expect(c.isPlaying, isTrue);
+      expect(find.text('轻点播放'), findsNothing);
+      await c.seek(const Duration(milliseconds: 900));
+      await tester.tap(tap);
+      await tester.pump();
+      expect(c.isPlaying, isFalse);
+      expect(find.text('轻点播放'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    },
+  );
+
+  testWidgets(
+    'small practice frame keeps its transport usable across split layouts',
+    (tester) async {
+      final c = await ready();
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 568);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+      });
+      final screen = MaterialApp(
+        home: LocalPracticeFrame(
+          title: '副歌 A · 教学视频 · 速度与和弦转换',
+          video: const ColoredBox(color: Colors.black),
+          controller: c,
+          fullscreen: false,
+          selectedSection: 0,
+          actions: [
+            for (var i = 0; i < 3; i++)
+              IconButton(icon: const Icon(Icons.headphones), onPressed: () {}),
+          ],
+          tracks: const [],
+          chordsExpanded: true,
+          onActivateSegment: (_) {},
+          segments: const [],
+          recording: false,
+          onRotate: () {},
+          openToolsRevision: 0,
+          board: (mode, preview, _) =>
+              ChordPrompt(layout: mode, onTogglePreview: preview),
+          workspace: (wide) => PracticeWorkspace(
+            controller: c,
+            showTransport: !wide,
+            selectedSection: 0,
+            segments: const AsyncData([]),
+            onSelectSection: (_) {},
+            recordingActive: false,
+            keyboardVisible: false,
+            recordingPanel: const Text('record'),
+            analysisPanel: const Text('audio'),
+            onSaveSegment: () {},
+            onActivateSegment: (_) {},
+            onEditSegment: (_) {},
+            onDeleteSegment: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpWidget(screen);
+      await tester.pumpAndSettle();
+      final play = find.byKey(const Key('local_video_play_pause'));
+      expect(play.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      tester.view.physicalSize = const Size(568, 320);
+      await tester.pumpAndSettle();
+      for (final layout in ['教学优先', '工具优先', '收起教学', '默认分栏']) {
+        await tester.tap(find.byKey(const Key('practice_layout_menu')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(layout));
+        await tester.pumpAndSettle();
+        expect(play.hitTestable(), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: layout);
+      }
+      await tester.pumpWidget(const SizedBox());
+      c.dispose();
+    },
+  );
+
+  testWidgets(
     'analysis activity stays reachable while another tool is active',
     (tester) async {
       final c = await ready();
@@ -81,7 +189,7 @@ void main() {
         stage: VideoAnalysisActivityStage.downloadPaused,
       );
       await tester.pump();
-      expect(find.text('我的练习片段'), findsOneWidget);
+      expect(find.text('已存片段'), findsOneWidget);
       expect(find.text('音轨下载已暂停'), findsOneWidget);
       expect(status.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -128,7 +236,7 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('practice_section_3')));
       await tester.pumpAndSettle();
-      expect(find.text('我的练习片段'), findsOneWidget);
+      expect(find.text('已存片段'), findsOneWidget);
       await tester.tap(find.byKey(const Key('practice_section_1')));
       await tester.pumpAndSettle();
       expect(
@@ -167,7 +275,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.speed, 1.37);
       expect(c.loopController.range!.start.inMilliseconds, 12250);
-      await tester.tap(find.byTooltip('关闭播放设置'));
+      await tester.tap(find.byTooltip('关闭倍速设置'));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('practice_volume_settings')));
       await tester.pumpAndSettle();
@@ -279,7 +387,7 @@ void main() {
     await tester.tap(find.byKey(const Key('practice_section_0')));
     await tester.pumpAndSettle();
     expect(find.text('recording panel'), findsOneWidget);
-    expect(find.text('反复练好这一段'), findsNothing);
+    expect(find.text('A–B 循环'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     c.dispose();
   });
@@ -297,7 +405,7 @@ void main() {
       );
       await tester.tap(find.byKey(const Key('practice_section_3')));
       await tester.pumpAndSettle();
-      expect(find.text('我的练习片段'), findsOneWidget);
+      expect(find.text('已存片段'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
       c.dispose();
@@ -383,6 +491,7 @@ class _ProbeState extends State<_Probe> {
 
 class _Bridge implements LocalVideoPlayerBridge {
   LocalVideoStateListener? listener;
+  bool playing = false;
   int position = 0;
   double speed = 1, volume = 1;
   @override
@@ -390,7 +499,7 @@ class _Bridge implements LocalVideoPlayerBridge {
   @override
   Future<void> requestSnapshot() async => listener?.call({
     'ready': true,
-    'playing': false,
+    'playing': playing,
     'hasVideoFrame': true,
     'durationMilliseconds': 30000,
     'positionMilliseconds': position,
@@ -416,9 +525,17 @@ class _Bridge implements LocalVideoPlayerBridge {
   }
 
   @override
-  Future<void> play() async {}
+  Future<void> play() async {
+    playing = true;
+    await requestSnapshot();
+  }
+
   @override
-  Future<void> pause() async {}
+  Future<void> pause() async {
+    playing = false;
+    await requestSnapshot();
+  }
+
   @override
   Future<void> dispose() async {}
 }

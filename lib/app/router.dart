@@ -19,6 +19,7 @@ import '../features/library/practice_library_screen.dart';
 import '../features/library/practice_source_detail_screen.dart';
 import '../features/plans/plan_overview_screen.dart';
 import '../features/plans/plan_editor_screen.dart';
+import '../features/plans/quick_plan_screen.dart';
 import '../features/plans/practice_reminder_settings_screen.dart';
 import '../features/player/application/practice_resume.dart';
 import '../features/player/practice_player_screen.dart';
@@ -34,7 +35,7 @@ final _rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'root');
 final GoRouter appRouter = GoRouter(
   navigatorKey: _rootNavigatorKey,
   observers: [performanceRouteObserver],
-  initialLocation: '/today',
+  initialLocation: '/library',
   routes: [
     GoRoute(
       path: '/profile/algorithm',
@@ -84,7 +85,7 @@ final GoRouter appRouter = GoRouter(
         sourceId: state.uri.queryParameters['sourceId'] ?? '',
       ),
     ),
-    GoRoute(path: '/', redirect: (context, state) => '/today'),
+    GoRoute(path: '/', redirect: (context, state) => '/library'),
     StatefulShellRoute.indexedStack(
       builder: (context, state, navigationShell) =>
           AppNavigationShell(navigationShell: navigationShell),
@@ -113,6 +114,7 @@ final GoRouter appRouter = GoRouter(
                       parentNavigatorKey: _rootNavigatorKey,
                       path: 'practice',
                       builder: (context, state) => PracticePlayerRouteScreen(
+                        openAudio: state.uri.queryParameters['tool'] == 'audio',
                         sourceId: state.pathParameters['sourceId']!,
                         segmentId: state.uri.queryParameters['segmentId'],
                         planId: state.uri.queryParameters['planId'],
@@ -186,10 +188,20 @@ final GoRouter appRouter = GoRouter(
       },
     ),
     GoRoute(
+      path: '/plans/quick',
+      builder: (context, state) => QuickPlanScreen(
+        sourceId: state.uri.queryParameters['sourceId'] ?? '',
+        segmentId: state.uri.queryParameters['segmentId'],
+      ),
+    ),
+    GoRoute(
       path: '/plans/new',
       builder: (context, state) => PlanEditorScreen(
         initialSourceId: state.uri.queryParameters['sourceId'],
         initialSegmentId: state.uri.queryParameters['segmentId'],
+        preset: state.extra is PlanEditorPreset
+            ? state.extra as PlanEditorPreset
+            : null,
       ),
     ),
     GoRoute(
@@ -217,6 +229,7 @@ final GoRouter appRouter = GoRouter(
       builder: (context, state) {
         final extra = state.extra;
         return PracticePlayerRouteScreen(
+          openAudio: state.uri.queryParameters['tool'] == 'audio',
           sourceId: state.pathParameters['sourceId']!,
           segmentId: state.uri.queryParameters['segmentId'],
           planId: state.uri.queryParameters['planId'],

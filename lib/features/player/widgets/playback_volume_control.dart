@@ -17,6 +17,8 @@ class PlaybackVolumeControl extends StatefulWidget {
     required this.onChanged,
     this.onChangeEnd,
     this.compact = false,
+    this.vertical = false,
+    this.restoreVolume = 1,
     this.sliderKey,
     super.key,
   });
@@ -26,6 +28,8 @@ class PlaybackVolumeControl extends StatefulWidget {
   final ValueChanged<double> onChanged;
   final ValueChanged<double>? onChangeEnd;
   final bool compact;
+  final bool vertical;
+  final double restoreVolume;
   final Key? sliderKey;
 
   @override
@@ -40,7 +44,10 @@ class _PlaybackVolumeControlState extends State<PlaybackVolumeControl> {
   @override
   void initState() {
     super.initState();
-    if (_draftValue > 0) _lastAudibleValue = _draftValue;
+    final restored = normalizePlaybackVolume(widget.restoreVolume);
+    _lastAudibleValue = _draftValue > 0
+        ? _draftValue
+        : (restored > 0 ? restored : 1);
   }
 
   @override
@@ -89,48 +96,86 @@ class _PlaybackVolumeControlState extends State<PlaybackVolumeControl> {
   @override
   Widget build(BuildContext context) {
     final label = '媒体音量 ${formatPlaybackVolume(_draftValue)}';
+    final mute = IconButton(
+      key: PlaybackVolumeControlKeys.mute,
+      tooltip: _draftValue == 0 ? '恢复声音' : '静音',
+      onPressed: widget.enabled ? _toggleMute : null,
+      icon: Icon(
+        widget.vertical && _draftValue != 0 ? Icons.headphones_outlined : _icon,
+      ),
+    );
+    final slider = Slider(
+      key: widget.sliderKey ?? PlaybackVolumeControlKeys.slider,
+      padding: widget.vertical
+          ? const EdgeInsets.symmetric(horizontal: 8)
+          : null,
+      value: _draftValue,
+      min: minPlaybackVolume,
+      max: maxPlaybackVolume,
+      divisions: playbackVolumeDivisions,
+      label: formatPlaybackVolume(_draftValue),
+      semanticFormatterCallback: (value) =>
+          '媒体音量 ${formatPlaybackVolume(value)}',
+      onChangeStart: widget.enabled
+          ? (_) => setState(() => _isDragging = true)
+          : null,
+      onChanged: widget.enabled ? _preview : null,
+      onChangeEnd: widget.enabled ? _finishDrag : null,
+    );
+    final value = Text(
+      formatPlaybackVolume(_draftValue),
+      key: PlaybackVolumeControlKeys.value,
+      textAlign: TextAlign.end,
+      semanticsLabel: label,
+      style: widget.vertical
+          ? TextStyle(
+              color: Theme.of(context).colorScheme.primary,
+              fontWeight: FontWeight.w700,
+              fontSize: 14,
+            )
+          : null,
+    );
     return Semantics(
       key: PlaybackVolumeControlKeys.control,
       container: true,
       explicitChildNodes: true,
       label: '媒体音量控制',
-      child: Row(
-        children: [
-          IconButton(
-            key: PlaybackVolumeControlKeys.mute,
-            tooltip: _draftValue == 0 ? '恢复声音' : '静音',
-            onPressed: widget.enabled ? _toggleMute : null,
-            icon: Icon(_icon),
-          ),
-          Expanded(
-            child: Slider(
-              key: widget.sliderKey ?? PlaybackVolumeControlKeys.slider,
-              value: _draftValue,
-              min: minPlaybackVolume,
-              max: maxPlaybackVolume,
-              divisions: playbackVolumeDivisions,
-              label: formatPlaybackVolume(_draftValue),
-              semanticFormatterCallback: (value) =>
-                  '媒体音量 ${formatPlaybackVolume(value)}',
-              onChangeStart: widget.enabled
-                  ? (_) => setState(() => _isDragging = true)
-                  : null,
-              onChanged: widget.enabled ? _preview : null,
-              onChangeEnd: widget.enabled ? _finishDrag : null,
+      child: widget.vertical
+          ? Column(
+              children: [
+                SizedBox(
+                  height: 30,
+                  child: Center(
+                    child: FittedBox(fit: BoxFit.scaleDown, child: value),
+                  ),
+                ),
+                Expanded(
+                  child: RotatedBox(
+                    quarterTurns: 3,
+                    child: Directionality(
+                      textDirection: TextDirection.ltr,
+                      child: SliderTheme(
+                        data: SliderTheme.of(context).copyWith(
+                          tickMarkShape: SliderTickMarkShape.noTickMark,
+                          showValueIndicator: ShowValueIndicator.never,
+                          activeTrackColor: const Color(0xfffaf8ff),
+                          inactiveTrackColor: const Color(0xff898198),
+                        ),
+                        child: slider,
+                      ),
+                    ),
+                  ),
+                ),
+                mute,
+              ],
+            )
+          : Row(
+              children: [
+                mute,
+                Expanded(child: slider),
+                if (!widget.compact) SizedBox(width: 48, child: value),
+              ],
             ),
-          ),
-          if (!widget.compact)
-            SizedBox(
-              width: 48,
-              child: Text(
-                formatPlaybackVolume(_draftValue),
-                key: PlaybackVolumeControlKeys.value,
-                textAlign: TextAlign.end,
-                semanticsLabel: label,
-              ),
-            ),
-        ],
-      ),
     );
   }
 }

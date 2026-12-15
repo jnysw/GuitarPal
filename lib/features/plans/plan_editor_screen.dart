@@ -36,6 +36,8 @@ abstract final class PlanEditorKeys {
   static Key weekday(int weekday) => ValueKey('plan_weekday_$weekday');
 }
 
+typedef PlanEditorPreset = ({CalendarDate day, int minutes, String name});
+
 /// Creates or edits one single-target practice plan.
 ///
 /// When [planId] is null a new plan is created. [initialSourceId] and
@@ -46,12 +48,14 @@ class PlanEditorScreen extends ConsumerStatefulWidget {
     this.planId,
     this.initialSourceId,
     this.initialSegmentId,
+    this.preset,
     super.key,
   });
 
   final String? planId;
   final String? initialSourceId;
   final String? initialSegmentId;
+  final PlanEditorPreset? preset;
 
   bool get isEditing => planId != null;
 
@@ -95,6 +99,15 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
     final today = CalendarDate.fromDateTime(DateTime.now());
     _startDate = today;
     _endDate = today.addDays(6);
+    final preset = widget.preset;
+    if (!widget.isEditing && preset != null) {
+      _startDate = preset.day;
+      _endDate = preset.day;
+      _repeatWeekdays = {preset.day.weekday};
+      _goalType = PracticeGoalType.duration;
+      _minutesController.text = preset.minutes.toString();
+      _nameController.text = preset.name;
+    }
     _selectedSourceId = widget.initialSourceId;
     _selectedSegmentId = widget.initialSegmentId;
   }

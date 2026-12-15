@@ -5439,6 +5439,673 @@ class AlgorithmTasksCompanion extends UpdateCompanion<AlgorithmTask> {
   }
 }
 
+class $SongCollectionsTable extends SongCollections
+    with TableInfo<$SongCollectionsTable, SongCollection> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SongCollectionsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    false,
+    additionalChecks: GeneratedColumn.checkTextLength(
+      minTextLength: 1,
+      maxTextLength: 48,
+    ),
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways('UNIQUE'),
+  );
+  static const VerificationMeta _createdAtMeta = const VerificationMeta(
+    'createdAt',
+  );
+  @override
+  late final GeneratedColumn<DateTime> createdAt = GeneratedColumn<DateTime>(
+    'created_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.dateTime,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, name, createdAt];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'song_collections';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SongCollection> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_nameMeta);
+    }
+    if (data.containsKey('created_at')) {
+      context.handle(
+        _createdAtMeta,
+        createdAt.isAcceptableOrUnknown(data['created_at']!, _createdAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_createdAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  SongCollection map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SongCollection(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      )!,
+      createdAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.dateTime,
+        data['${effectivePrefix}created_at'],
+      )!,
+    );
+  }
+
+  @override
+  $SongCollectionsTable createAlias(String alias) {
+    return $SongCollectionsTable(attachedDatabase, alias);
+  }
+}
+
+class SongCollection extends DataClass implements Insertable<SongCollection> {
+  final String id;
+  final String name;
+  final DateTime createdAt;
+  const SongCollection({
+    required this.id,
+    required this.name,
+    required this.createdAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['name'] = Variable<String>(name);
+    map['created_at'] = Variable<DateTime>(createdAt);
+    return map;
+  }
+
+  SongCollectionsCompanion toCompanion(bool nullToAbsent) {
+    return SongCollectionsCompanion(
+      id: Value(id),
+      name: Value(name),
+      createdAt: Value(createdAt),
+    );
+  }
+
+  factory SongCollection.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SongCollection(
+      id: serializer.fromJson<String>(json['id']),
+      name: serializer.fromJson<String>(json['name']),
+      createdAt: serializer.fromJson<DateTime>(json['createdAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'name': serializer.toJson<String>(name),
+      'createdAt': serializer.toJson<DateTime>(createdAt),
+    };
+  }
+
+  SongCollection copyWith({String? id, String? name, DateTime? createdAt}) =>
+      SongCollection(
+        id: id ?? this.id,
+        name: name ?? this.name,
+        createdAt: createdAt ?? this.createdAt,
+      );
+  SongCollection copyWithCompanion(SongCollectionsCompanion data) {
+    return SongCollection(
+      id: data.id.present ? data.id.value : this.id,
+      name: data.name.present ? data.name.value : this.name,
+      createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SongCollection(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('createdAt: $createdAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, name, createdAt);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SongCollection &&
+          other.id == this.id &&
+          other.name == this.name &&
+          other.createdAt == this.createdAt);
+}
+
+class SongCollectionsCompanion extends UpdateCompanion<SongCollection> {
+  final Value<String> id;
+  final Value<String> name;
+  final Value<DateTime> createdAt;
+  final Value<int> rowid;
+  const SongCollectionsCompanion({
+    this.id = const Value.absent(),
+    this.name = const Value.absent(),
+    this.createdAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SongCollectionsCompanion.insert({
+    required String id,
+    required String name,
+    required DateTime createdAt,
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       name = Value(name),
+       createdAt = Value(createdAt);
+  static Insertable<SongCollection> custom({
+    Expression<String>? id,
+    Expression<String>? name,
+    Expression<DateTime>? createdAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (name != null) 'name': name,
+      if (createdAt != null) 'created_at': createdAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SongCollectionsCompanion copyWith({
+    Value<String>? id,
+    Value<String>? name,
+    Value<DateTime>? createdAt,
+    Value<int>? rowid,
+  }) {
+    return SongCollectionsCompanion(
+      id: id ?? this.id,
+      name: name ?? this.name,
+      createdAt: createdAt ?? this.createdAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (createdAt.present) {
+      map['created_at'] = Variable<DateTime>(createdAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SongCollectionsCompanion(')
+          ..write('id: $id, ')
+          ..write('name: $name, ')
+          ..write('createdAt: $createdAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $SongCollectionItemsTable extends SongCollectionItems
+    with TableInfo<$SongCollectionItemsTable, SongCollectionItem> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $SongCollectionItemsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _collectionIdMeta = const VerificationMeta(
+    'collectionId',
+  );
+  @override
+  late final GeneratedColumn<String> collectionId = GeneratedColumn<String>(
+    'collection_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES song_collections (id) ON DELETE CASCADE',
+    ),
+  );
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  @override
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES practice_sources (id) ON DELETE CASCADE',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [collectionId, sourceId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'song_collection_items';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<SongCollectionItem> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('collection_id')) {
+      context.handle(
+        _collectionIdMeta,
+        collectionId.isAcceptableOrUnknown(
+          data['collection_id']!,
+          _collectionIdMeta,
+        ),
+      );
+    } else if (isInserting) {
+      context.missing(_collectionIdMeta);
+    }
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {collectionId, sourceId};
+  @override
+  SongCollectionItem map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return SongCollectionItem(
+      collectionId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}collection_id'],
+      )!,
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+    );
+  }
+
+  @override
+  $SongCollectionItemsTable createAlias(String alias) {
+    return $SongCollectionItemsTable(attachedDatabase, alias);
+  }
+}
+
+class SongCollectionItem extends DataClass
+    implements Insertable<SongCollectionItem> {
+  final String collectionId;
+  final String sourceId;
+  const SongCollectionItem({
+    required this.collectionId,
+    required this.sourceId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['collection_id'] = Variable<String>(collectionId);
+    map['source_id'] = Variable<String>(sourceId);
+    return map;
+  }
+
+  SongCollectionItemsCompanion toCompanion(bool nullToAbsent) {
+    return SongCollectionItemsCompanion(
+      collectionId: Value(collectionId),
+      sourceId: Value(sourceId),
+    );
+  }
+
+  factory SongCollectionItem.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return SongCollectionItem(
+      collectionId: serializer.fromJson<String>(json['collectionId']),
+      sourceId: serializer.fromJson<String>(json['sourceId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'collectionId': serializer.toJson<String>(collectionId),
+      'sourceId': serializer.toJson<String>(sourceId),
+    };
+  }
+
+  SongCollectionItem copyWith({String? collectionId, String? sourceId}) =>
+      SongCollectionItem(
+        collectionId: collectionId ?? this.collectionId,
+        sourceId: sourceId ?? this.sourceId,
+      );
+  SongCollectionItem copyWithCompanion(SongCollectionItemsCompanion data) {
+    return SongCollectionItem(
+      collectionId: data.collectionId.present
+          ? data.collectionId.value
+          : this.collectionId,
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SongCollectionItem(')
+          ..write('collectionId: $collectionId, ')
+          ..write('sourceId: $sourceId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(collectionId, sourceId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is SongCollectionItem &&
+          other.collectionId == this.collectionId &&
+          other.sourceId == this.sourceId);
+}
+
+class SongCollectionItemsCompanion extends UpdateCompanion<SongCollectionItem> {
+  final Value<String> collectionId;
+  final Value<String> sourceId;
+  final Value<int> rowid;
+  const SongCollectionItemsCompanion({
+    this.collectionId = const Value.absent(),
+    this.sourceId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  SongCollectionItemsCompanion.insert({
+    required String collectionId,
+    required String sourceId,
+    this.rowid = const Value.absent(),
+  }) : collectionId = Value(collectionId),
+       sourceId = Value(sourceId);
+  static Insertable<SongCollectionItem> custom({
+    Expression<String>? collectionId,
+    Expression<String>? sourceId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (collectionId != null) 'collection_id': collectionId,
+      if (sourceId != null) 'source_id': sourceId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  SongCollectionItemsCompanion copyWith({
+    Value<String>? collectionId,
+    Value<String>? sourceId,
+    Value<int>? rowid,
+  }) {
+    return SongCollectionItemsCompanion(
+      collectionId: collectionId ?? this.collectionId,
+      sourceId: sourceId ?? this.sourceId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (collectionId.present) {
+      map['collection_id'] = Variable<String>(collectionId.value);
+    }
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('SongCollectionItemsCompanion(')
+          ..write('collectionId: $collectionId, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $ArchivedSongsTable extends ArchivedSongs
+    with TableInfo<$ArchivedSongsTable, ArchivedSong> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $ArchivedSongsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  @override
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'REFERENCES practice_sources (id) ON DELETE CASCADE',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [sourceId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'archived_songs';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<ArchivedSong> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceIdMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {sourceId};
+  @override
+  ArchivedSong map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return ArchivedSong(
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      )!,
+    );
+  }
+
+  @override
+  $ArchivedSongsTable createAlias(String alias) {
+    return $ArchivedSongsTable(attachedDatabase, alias);
+  }
+}
+
+class ArchivedSong extends DataClass implements Insertable<ArchivedSong> {
+  final String sourceId;
+  const ArchivedSong({required this.sourceId});
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['source_id'] = Variable<String>(sourceId);
+    return map;
+  }
+
+  ArchivedSongsCompanion toCompanion(bool nullToAbsent) {
+    return ArchivedSongsCompanion(sourceId: Value(sourceId));
+  }
+
+  factory ArchivedSong.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return ArchivedSong(
+      sourceId: serializer.fromJson<String>(json['sourceId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{'sourceId': serializer.toJson<String>(sourceId)};
+  }
+
+  ArchivedSong copyWith({String? sourceId}) =>
+      ArchivedSong(sourceId: sourceId ?? this.sourceId);
+  ArchivedSong copyWithCompanion(ArchivedSongsCompanion data) {
+    return ArchivedSong(
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ArchivedSong(')
+          ..write('sourceId: $sourceId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => sourceId.hashCode;
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is ArchivedSong && other.sourceId == this.sourceId);
+}
+
+class ArchivedSongsCompanion extends UpdateCompanion<ArchivedSong> {
+  final Value<String> sourceId;
+  final Value<int> rowid;
+  const ArchivedSongsCompanion({
+    this.sourceId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  ArchivedSongsCompanion.insert({
+    required String sourceId,
+    this.rowid = const Value.absent(),
+  }) : sourceId = Value(sourceId);
+  static Insertable<ArchivedSong> custom({
+    Expression<String>? sourceId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (sourceId != null) 'source_id': sourceId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  ArchivedSongsCompanion copyWith({
+    Value<String>? sourceId,
+    Value<int>? rowid,
+  }) {
+    return ArchivedSongsCompanion(
+      sourceId: sourceId ?? this.sourceId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('ArchivedSongsCompanion(')
+          ..write('sourceId: $sourceId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$AppDatabase extends GeneratedDatabase {
   _$AppDatabase(QueryExecutor e) : super(e);
   $AppDatabaseManager get managers => $AppDatabaseManager(this);
@@ -5457,6 +6124,12 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $SyncOutboxEntriesTable syncOutboxEntries =
       $SyncOutboxEntriesTable(this);
   late final $AlgorithmTasksTable algorithmTasks = $AlgorithmTasksTable(this);
+  late final $SongCollectionsTable songCollections = $SongCollectionsTable(
+    this,
+  );
+  late final $SongCollectionItemsTable songCollectionItems =
+      $SongCollectionItemsTable(this);
+  late final $ArchivedSongsTable archivedSongs = $ArchivedSongsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -5469,6 +6142,9 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     practiceRecordings,
     syncOutboxEntries,
     algorithmTasks,
+    songCollections,
+    songCollectionItems,
+    archivedSongs,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -5513,6 +6189,27 @@ abstract class _$AppDatabase extends GeneratedDatabase {
         limitUpdateKind: UpdateKind.delete,
       ),
       result: [TableUpdate('algorithm_tasks', kind: UpdateKind.update)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'song_collections',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('song_collection_items', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'practice_sources',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('song_collection_items', kind: UpdateKind.delete)],
+    ),
+    WritePropagation(
+      on: TableUpdateQuery.onTableName(
+        'practice_sources',
+        limitUpdateKind: UpdateKind.delete,
+      ),
+      result: [TableUpdate('archived_songs', kind: UpdateKind.delete)],
     ),
   ]);
 }
@@ -5614,6 +6311,48 @@ final class $$PracticeSourcesTableReferences
     ).filter((f) => f.linkedSourceId.id.sqlEquals($_itemColumn<String>('id')!));
 
     final cache = $_typedResult.readTableOrNull(_algorithmTasksRefsTable($_db));
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<
+    $SongCollectionItemsTable,
+    List<SongCollectionItem>
+  >
+  _songCollectionItemsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.songCollectionItems,
+        aliasName: 'practice_sources__id__song_collection_items__source_id',
+      );
+
+  $$SongCollectionItemsTableProcessedTableManager get songCollectionItemsRefs {
+    final manager = $$SongCollectionItemsTableTableManager(
+      $_db,
+      $_db.songCollectionItems,
+    ).filter((f) => f.sourceId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _songCollectionItemsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+
+  static MultiTypedResultKey<$ArchivedSongsTable, List<ArchivedSong>>
+  _archivedSongsRefsTable(_$AppDatabase db) => MultiTypedResultKey.fromTable(
+    db.archivedSongs,
+    aliasName: 'practice_sources__id__archived_songs__source_id',
+  );
+
+  $$ArchivedSongsTableProcessedTableManager get archivedSongsRefs {
+    final manager = $$ArchivedSongsTableTableManager(
+      $_db,
+      $_db.archivedSongs,
+    ).filter((f) => f.sourceId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(_archivedSongsRefsTable($_db));
     return ProcessedTableManager(
       manager.$state.copyWith(prefetchedData: cache),
     );
@@ -5765,6 +6504,56 @@ class $$PracticeSourcesTableFilterComposer
           }) => $$AlgorithmTasksTableFilterComposer(
             $db: $db,
             $table: $db.algorithmTasks,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> songCollectionItemsRefs(
+    Expression<bool> Function($$SongCollectionItemsTableFilterComposer f) f,
+  ) {
+    final $$SongCollectionItemsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.songCollectionItems,
+      getReferencedColumn: (t) => t.sourceId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SongCollectionItemsTableFilterComposer(
+            $db: $db,
+            $table: $db.songCollectionItems,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+
+  Expression<bool> archivedSongsRefs(
+    Expression<bool> Function($$ArchivedSongsTableFilterComposer f) f,
+  ) {
+    final $$ArchivedSongsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.archivedSongs,
+      getReferencedColumn: (t) => t.sourceId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ArchivedSongsTableFilterComposer(
+            $db: $db,
+            $table: $db.archivedSongs,
             $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
             joinBuilder: joinBuilder,
             $removeJoinBuilderFromRootComposer:
@@ -5994,6 +6783,57 @@ class $$PracticeSourcesTableAnnotationComposer
     );
     return f(composer);
   }
+
+  Expression<T> songCollectionItemsRefs<T extends Object>(
+    Expression<T> Function($$SongCollectionItemsTableAnnotationComposer a) f,
+  ) {
+    final $$SongCollectionItemsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.songCollectionItems,
+          getReferencedColumn: (t) => t.sourceId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SongCollectionItemsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.songCollectionItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+
+  Expression<T> archivedSongsRefs<T extends Object>(
+    Expression<T> Function($$ArchivedSongsTableAnnotationComposer a) f,
+  ) {
+    final $$ArchivedSongsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.archivedSongs,
+      getReferencedColumn: (t) => t.sourceId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$ArchivedSongsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.archivedSongs,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
 }
 
 class $$PracticeSourcesTableTableManager
@@ -6013,6 +6853,8 @@ class $$PracticeSourcesTableTableManager
             bool practiceSegmentsRefs,
             bool practicePlansRefs,
             bool algorithmTasksRefs,
+            bool songCollectionItemsRefs,
+            bool archivedSongsRefs,
           })
         > {
   $$PracticeSourcesTableTableManager(
@@ -6109,6 +6951,8 @@ class $$PracticeSourcesTableTableManager
                 practiceSegmentsRefs = false,
                 practicePlansRefs = false,
                 algorithmTasksRefs = false,
+                songCollectionItemsRefs = false,
+                archivedSongsRefs = false,
               }) {
                 return PrefetchHooks(
                   db: db,
@@ -6116,6 +6960,8 @@ class $$PracticeSourcesTableTableManager
                     if (practiceSegmentsRefs) db.practiceSegments,
                     if (practicePlansRefs) db.practicePlans,
                     if (algorithmTasksRefs) db.algorithmTasks,
+                    if (songCollectionItemsRefs) db.songCollectionItems,
+                    if (archivedSongsRefs) db.archivedSongs,
                   ],
                   addJoins: null,
                   getPrefetchedDataCallback: (items) async {
@@ -6183,6 +7029,48 @@ class $$PracticeSourcesTableTableManager
                               ),
                           typedResults: items,
                         ),
+                      if (songCollectionItemsRefs)
+                        await $_getPrefetchedData<
+                          PracticeSource,
+                          $PracticeSourcesTable,
+                          SongCollectionItem
+                        >(
+                          currentTable: table,
+                          referencedTable: $$PracticeSourcesTableReferences
+                              ._songCollectionItemsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$PracticeSourcesTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).songCollectionItemsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.sourceId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
+                      if (archivedSongsRefs)
+                        await $_getPrefetchedData<
+                          PracticeSource,
+                          $PracticeSourcesTable,
+                          ArchivedSong
+                        >(
+                          currentTable: table,
+                          referencedTable: $$PracticeSourcesTableReferences
+                              ._archivedSongsRefsTable(db),
+                          managerFromTypedResult: (p0) =>
+                              $$PracticeSourcesTableReferences(
+                                db,
+                                table,
+                                p0,
+                              ).archivedSongsRefs,
+                          referencedItemsForCurrentItem:
+                              (item, referencedItems) => referencedItems.where(
+                                (e) => e.sourceId == item.id,
+                              ),
+                          typedResults: items,
+                        ),
                     ];
                   },
                 );
@@ -6207,6 +7095,8 @@ typedef $$PracticeSourcesTableProcessedTableManager =
         bool practiceSegmentsRefs,
         bool practicePlansRefs,
         bool algorithmTasksRefs,
+        bool songCollectionItemsRefs,
+        bool archivedSongsRefs,
       })
     >;
 typedef $$PracticeSegmentsTableCreateCompanionBuilder =
@@ -9307,6 +10197,884 @@ typedef $$AlgorithmTasksTableProcessedTableManager =
       AlgorithmTask,
       PrefetchHooks Function({bool linkedSourceId, bool linkedPlanId})
     >;
+typedef $$SongCollectionsTableCreateCompanionBuilder =
+    SongCollectionsCompanion Function({
+      required String id,
+      required String name,
+      required DateTime createdAt,
+      Value<int> rowid,
+    });
+typedef $$SongCollectionsTableUpdateCompanionBuilder =
+    SongCollectionsCompanion Function({
+      Value<String> id,
+      Value<String> name,
+      Value<DateTime> createdAt,
+      Value<int> rowid,
+    });
+
+final class $$SongCollectionsTableReferences
+    extends
+        BaseReferences<_$AppDatabase, $SongCollectionsTable, SongCollection> {
+  $$SongCollectionsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static MultiTypedResultKey<
+    $SongCollectionItemsTable,
+    List<SongCollectionItem>
+  >
+  _songCollectionItemsRefsTable(_$AppDatabase db) =>
+      MultiTypedResultKey.fromTable(
+        db.songCollectionItems,
+        aliasName: 'song_collections__id__song_collection_items__collection_id',
+      );
+
+  $$SongCollectionItemsTableProcessedTableManager get songCollectionItemsRefs {
+    final manager = $$SongCollectionItemsTableTableManager(
+      $_db,
+      $_db.songCollectionItems,
+    ).filter((f) => f.collectionId.id.sqlEquals($_itemColumn<String>('id')!));
+
+    final cache = $_typedResult.readTableOrNull(
+      _songCollectionItemsRefsTable($_db),
+    );
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: cache),
+    );
+  }
+}
+
+class $$SongCollectionsTableFilterComposer
+    extends Composer<_$AppDatabase, $SongCollectionsTable> {
+  $$SongCollectionsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  Expression<bool> songCollectionItemsRefs(
+    Expression<bool> Function($$SongCollectionItemsTableFilterComposer f) f,
+  ) {
+    final $$SongCollectionItemsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.id,
+      referencedTable: $db.songCollectionItems,
+      getReferencedColumn: (t) => t.collectionId,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SongCollectionItemsTableFilterComposer(
+            $db: $db,
+            $table: $db.songCollectionItems,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return f(composer);
+  }
+}
+
+class $$SongCollectionsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SongCollectionsTable> {
+  $$SongCollectionsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<DateTime> get createdAt => $composableBuilder(
+    column: $table.createdAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$SongCollectionsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SongCollectionsTable> {
+  $$SongCollectionsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<DateTime> get createdAt =>
+      $composableBuilder(column: $table.createdAt, builder: (column) => column);
+
+  Expression<T> songCollectionItemsRefs<T extends Object>(
+    Expression<T> Function($$SongCollectionItemsTableAnnotationComposer a) f,
+  ) {
+    final $$SongCollectionItemsTableAnnotationComposer composer =
+        $composerBuilder(
+          composer: this,
+          getCurrentColumn: (t) => t.id,
+          referencedTable: $db.songCollectionItems,
+          getReferencedColumn: (t) => t.collectionId,
+          builder:
+              (
+                joinBuilder, {
+                $addJoinBuilderToRootComposer,
+                $removeJoinBuilderFromRootComposer,
+              }) => $$SongCollectionItemsTableAnnotationComposer(
+                $db: $db,
+                $table: $db.songCollectionItems,
+                $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+                joinBuilder: joinBuilder,
+                $removeJoinBuilderFromRootComposer:
+                    $removeJoinBuilderFromRootComposer,
+              ),
+        );
+    return f(composer);
+  }
+}
+
+class $$SongCollectionsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SongCollectionsTable,
+          SongCollection,
+          $$SongCollectionsTableFilterComposer,
+          $$SongCollectionsTableOrderingComposer,
+          $$SongCollectionsTableAnnotationComposer,
+          $$SongCollectionsTableCreateCompanionBuilder,
+          $$SongCollectionsTableUpdateCompanionBuilder,
+          (SongCollection, $$SongCollectionsTableReferences),
+          SongCollection,
+          PrefetchHooks Function({bool songCollectionItemsRefs})
+        > {
+  $$SongCollectionsTableTableManager(
+    _$AppDatabase db,
+    $SongCollectionsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SongCollectionsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SongCollectionsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$SongCollectionsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> name = const Value.absent(),
+                Value<DateTime> createdAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SongCollectionsCompanion(
+                id: id,
+                name: name,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String name,
+                required DateTime createdAt,
+                Value<int> rowid = const Value.absent(),
+              }) => SongCollectionsCompanion.insert(
+                id: id,
+                name: name,
+                createdAt: createdAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SongCollectionsTable, SongCollection>(table),
+                  $$SongCollectionsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({songCollectionItemsRefs = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [
+                if (songCollectionItemsRefs) db.songCollectionItems,
+              ],
+              addJoins: null,
+              getPrefetchedDataCallback: (items) async {
+                return [
+                  if (songCollectionItemsRefs)
+                    await $_getPrefetchedData<
+                      SongCollection,
+                      $SongCollectionsTable,
+                      SongCollectionItem
+                    >(
+                      currentTable: table,
+                      referencedTable: $$SongCollectionsTableReferences
+                          ._songCollectionItemsRefsTable(db),
+                      managerFromTypedResult: (p0) =>
+                          $$SongCollectionsTableReferences(
+                            db,
+                            table,
+                            p0,
+                          ).songCollectionItemsRefs,
+                      referencedItemsForCurrentItem: (item, referencedItems) =>
+                          referencedItems.where(
+                            (e) => e.collectionId == item.id,
+                          ),
+                      typedResults: items,
+                    ),
+                ];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SongCollectionsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SongCollectionsTable,
+      SongCollection,
+      $$SongCollectionsTableFilterComposer,
+      $$SongCollectionsTableOrderingComposer,
+      $$SongCollectionsTableAnnotationComposer,
+      $$SongCollectionsTableCreateCompanionBuilder,
+      $$SongCollectionsTableUpdateCompanionBuilder,
+      (SongCollection, $$SongCollectionsTableReferences),
+      SongCollection,
+      PrefetchHooks Function({bool songCollectionItemsRefs})
+    >;
+typedef $$SongCollectionItemsTableCreateCompanionBuilder =
+    SongCollectionItemsCompanion Function({
+      required String collectionId,
+      required String sourceId,
+      Value<int> rowid,
+    });
+typedef $$SongCollectionItemsTableUpdateCompanionBuilder =
+    SongCollectionItemsCompanion Function({
+      Value<String> collectionId,
+      Value<String> sourceId,
+      Value<int> rowid,
+    });
+
+final class $$SongCollectionItemsTableReferences
+    extends
+        BaseReferences<
+          _$AppDatabase,
+          $SongCollectionItemsTable,
+          SongCollectionItem
+        > {
+  $$SongCollectionItemsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $SongCollectionsTable _collectionIdTable(_$AppDatabase db) =>
+      db.songCollections.createAlias(
+        'song_collection_items__collection_id__song_collections__id',
+      );
+
+  $$SongCollectionsTableProcessedTableManager get collectionId {
+    final $_column = $_itemColumn<String>('collection_id')!;
+
+    final manager = $$SongCollectionsTableTableManager(
+      $_db,
+      $_db.songCollections,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_collectionIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+
+  static $PracticeSourcesTable _sourceIdTable(_$AppDatabase db) => db
+      .practiceSources
+      .createAlias('song_collection_items__source_id__practice_sources__id');
+
+  $$PracticeSourcesTableProcessedTableManager get sourceId {
+    final $_column = $_itemColumn<String>('source_id')!;
+
+    final manager = $$PracticeSourcesTableTableManager(
+      $_db,
+      $_db.practiceSources,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sourceIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$SongCollectionItemsTableFilterComposer
+    extends Composer<_$AppDatabase, $SongCollectionItemsTable> {
+  $$SongCollectionItemsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$SongCollectionsTableFilterComposer get collectionId {
+    final $$SongCollectionsTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.collectionId,
+      referencedTable: $db.songCollections,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SongCollectionsTableFilterComposer(
+            $db: $db,
+            $table: $db.songCollections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PracticeSourcesTableFilterComposer get sourceId {
+    final $$PracticeSourcesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.practiceSources,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PracticeSourcesTableFilterComposer(
+            $db: $db,
+            $table: $db.practiceSources,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SongCollectionItemsTableOrderingComposer
+    extends Composer<_$AppDatabase, $SongCollectionItemsTable> {
+  $$SongCollectionItemsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$SongCollectionsTableOrderingComposer get collectionId {
+    final $$SongCollectionsTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.collectionId,
+      referencedTable: $db.songCollections,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SongCollectionsTableOrderingComposer(
+            $db: $db,
+            $table: $db.songCollections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PracticeSourcesTableOrderingComposer get sourceId {
+    final $$PracticeSourcesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.practiceSources,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PracticeSourcesTableOrderingComposer(
+            $db: $db,
+            $table: $db.practiceSources,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SongCollectionItemsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $SongCollectionItemsTable> {
+  $$SongCollectionItemsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$SongCollectionsTableAnnotationComposer get collectionId {
+    final $$SongCollectionsTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.collectionId,
+      referencedTable: $db.songCollections,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$SongCollectionsTableAnnotationComposer(
+            $db: $db,
+            $table: $db.songCollections,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+
+  $$PracticeSourcesTableAnnotationComposer get sourceId {
+    final $$PracticeSourcesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.practiceSources,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PracticeSourcesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.practiceSources,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$SongCollectionItemsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $SongCollectionItemsTable,
+          SongCollectionItem,
+          $$SongCollectionItemsTableFilterComposer,
+          $$SongCollectionItemsTableOrderingComposer,
+          $$SongCollectionItemsTableAnnotationComposer,
+          $$SongCollectionItemsTableCreateCompanionBuilder,
+          $$SongCollectionItemsTableUpdateCompanionBuilder,
+          (SongCollectionItem, $$SongCollectionItemsTableReferences),
+          SongCollectionItem,
+          PrefetchHooks Function({bool collectionId, bool sourceId})
+        > {
+  $$SongCollectionItemsTableTableManager(
+    _$AppDatabase db,
+    $SongCollectionItemsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$SongCollectionItemsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$SongCollectionItemsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$SongCollectionItemsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> collectionId = const Value.absent(),
+                Value<String> sourceId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => SongCollectionItemsCompanion(
+                collectionId: collectionId,
+                sourceId: sourceId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String collectionId,
+                required String sourceId,
+                Value<int> rowid = const Value.absent(),
+              }) => SongCollectionItemsCompanion.insert(
+                collectionId: collectionId,
+                sourceId: sourceId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$SongCollectionItemsTable, SongCollectionItem>(
+                    table,
+                  ),
+                  $$SongCollectionItemsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({collectionId = false, sourceId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (collectionId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.collectionId,
+                        referencedTable: $$SongCollectionItemsTableReferences
+                            ._collectionIdTable(db),
+                        referencedColumn: $$SongCollectionItemsTableReferences
+                            ._collectionIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+                    if (sourceId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.sourceId,
+                        referencedTable: $$SongCollectionItemsTableReferences
+                            ._sourceIdTable(db),
+                        referencedColumn: $$SongCollectionItemsTableReferences
+                            ._sourceIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$SongCollectionItemsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $SongCollectionItemsTable,
+      SongCollectionItem,
+      $$SongCollectionItemsTableFilterComposer,
+      $$SongCollectionItemsTableOrderingComposer,
+      $$SongCollectionItemsTableAnnotationComposer,
+      $$SongCollectionItemsTableCreateCompanionBuilder,
+      $$SongCollectionItemsTableUpdateCompanionBuilder,
+      (SongCollectionItem, $$SongCollectionItemsTableReferences),
+      SongCollectionItem,
+      PrefetchHooks Function({bool collectionId, bool sourceId})
+    >;
+typedef $$ArchivedSongsTableCreateCompanionBuilder =
+    ArchivedSongsCompanion Function({
+      required String sourceId,
+      Value<int> rowid,
+    });
+typedef $$ArchivedSongsTableUpdateCompanionBuilder =
+    ArchivedSongsCompanion Function({Value<String> sourceId, Value<int> rowid});
+
+final class $$ArchivedSongsTableReferences
+    extends BaseReferences<_$AppDatabase, $ArchivedSongsTable, ArchivedSong> {
+  $$ArchivedSongsTableReferences(
+    super.$_db,
+    super.$_table,
+    super.$_typedResult,
+  );
+
+  static $PracticeSourcesTable _sourceIdTable(_$AppDatabase db) => db
+      .practiceSources
+      .createAlias('archived_songs__source_id__practice_sources__id');
+
+  $$PracticeSourcesTableProcessedTableManager get sourceId {
+    final $_column = $_itemColumn<String>('source_id')!;
+
+    final manager = $$PracticeSourcesTableTableManager(
+      $_db,
+      $_db.practiceSources,
+    ).filter((f) => f.id.sqlEquals($_column));
+    final item = $_typedResult.readTableOrNull(_sourceIdTable($_db));
+    if (item == null) return manager;
+    return ProcessedTableManager(
+      manager.$state.copyWith(prefetchedData: [item]),
+    );
+  }
+}
+
+class $$ArchivedSongsTableFilterComposer
+    extends Composer<_$AppDatabase, $ArchivedSongsTable> {
+  $$ArchivedSongsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$PracticeSourcesTableFilterComposer get sourceId {
+    final $$PracticeSourcesTableFilterComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.practiceSources,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PracticeSourcesTableFilterComposer(
+            $db: $db,
+            $table: $db.practiceSources,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ArchivedSongsTableOrderingComposer
+    extends Composer<_$AppDatabase, $ArchivedSongsTable> {
+  $$ArchivedSongsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$PracticeSourcesTableOrderingComposer get sourceId {
+    final $$PracticeSourcesTableOrderingComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.practiceSources,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PracticeSourcesTableOrderingComposer(
+            $db: $db,
+            $table: $db.practiceSources,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ArchivedSongsTableAnnotationComposer
+    extends Composer<_$AppDatabase, $ArchivedSongsTable> {
+  $$ArchivedSongsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  $$PracticeSourcesTableAnnotationComposer get sourceId {
+    final $$PracticeSourcesTableAnnotationComposer composer = $composerBuilder(
+      composer: this,
+      getCurrentColumn: (t) => t.sourceId,
+      referencedTable: $db.practiceSources,
+      getReferencedColumn: (t) => t.id,
+      builder:
+          (
+            joinBuilder, {
+            $addJoinBuilderToRootComposer,
+            $removeJoinBuilderFromRootComposer,
+          }) => $$PracticeSourcesTableAnnotationComposer(
+            $db: $db,
+            $table: $db.practiceSources,
+            $addJoinBuilderToRootComposer: $addJoinBuilderToRootComposer,
+            joinBuilder: joinBuilder,
+            $removeJoinBuilderFromRootComposer:
+                $removeJoinBuilderFromRootComposer,
+          ),
+    );
+    return composer;
+  }
+}
+
+class $$ArchivedSongsTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $ArchivedSongsTable,
+          ArchivedSong,
+          $$ArchivedSongsTableFilterComposer,
+          $$ArchivedSongsTableOrderingComposer,
+          $$ArchivedSongsTableAnnotationComposer,
+          $$ArchivedSongsTableCreateCompanionBuilder,
+          $$ArchivedSongsTableUpdateCompanionBuilder,
+          (ArchivedSong, $$ArchivedSongsTableReferences),
+          ArchivedSong,
+          PrefetchHooks Function({bool sourceId})
+        > {
+  $$ArchivedSongsTableTableManager(_$AppDatabase db, $ArchivedSongsTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$ArchivedSongsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$ArchivedSongsTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$ArchivedSongsTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback: ({
+            Value<String> sourceId = const Value.absent(),
+            Value<int> rowid = const Value.absent(),
+          }) => ArchivedSongsCompanion(sourceId: sourceId, rowid: rowid),
+          createCompanionCallback: ({
+            required String sourceId,
+            Value<int> rowid = const Value.absent(),
+          }) => ArchivedSongsCompanion.insert(sourceId: sourceId, rowid: rowid),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$ArchivedSongsTable, ArchivedSong>(table),
+                  $$ArchivedSongsTableReferences(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: ({sourceId = false}) {
+            return PrefetchHooks(
+              db: db,
+              explicitlyWatchedTables: [],
+              addJoins:
+                  <
+                    T extends TableManagerState<
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic,
+                      dynamic
+                    >
+                  >(state) {
+                    if (sourceId) {
+                      state = state.withJoin(
+                        currentTable: table,
+                        currentColumn: table.sourceId,
+                        referencedTable: $$ArchivedSongsTableReferences
+                            ._sourceIdTable(db),
+                        referencedColumn: $$ArchivedSongsTableReferences
+                            ._sourceIdTable(db)
+                            .id,
+                      ) as T;
+                    }
+
+                    return state;
+                  },
+              getPrefetchedDataCallback: (items) async {
+                return [];
+              },
+            );
+          },
+        ),
+      );
+}
+
+typedef $$ArchivedSongsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $ArchivedSongsTable,
+      ArchivedSong,
+      $$ArchivedSongsTableFilterComposer,
+      $$ArchivedSongsTableOrderingComposer,
+      $$ArchivedSongsTableAnnotationComposer,
+      $$ArchivedSongsTableCreateCompanionBuilder,
+      $$ArchivedSongsTableUpdateCompanionBuilder,
+      (ArchivedSong, $$ArchivedSongsTableReferences),
+      ArchivedSong,
+      PrefetchHooks Function({bool sourceId})
+    >;
 
 class $AppDatabaseManager {
   final _$AppDatabase _db;
@@ -9325,4 +11093,10 @@ class $AppDatabaseManager {
       $$SyncOutboxEntriesTableTableManager(_db, _db.syncOutboxEntries);
   $$AlgorithmTasksTableTableManager get algorithmTasks =>
       $$AlgorithmTasksTableTableManager(_db, _db.algorithmTasks);
+  $$SongCollectionsTableTableManager get songCollections =>
+      $$SongCollectionsTableTableManager(_db, _db.songCollections);
+  $$SongCollectionItemsTableTableManager get songCollectionItems =>
+      $$SongCollectionItemsTableTableManager(_db, _db.songCollectionItems);
+  $$ArchivedSongsTableTableManager get archivedSongs =>
+      $$ArchivedSongsTableTableManager(_db, _db.archivedSongs);
 }

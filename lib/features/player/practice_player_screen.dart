@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../app/practice_design/practice_design.dart';
 import '../../domain/practice_segment/practice_segment.dart';
 import '../../domain/practice_source/practice_source.dart';
 import '../../media/adapters/online_video_links.dart';
@@ -20,6 +21,7 @@ class PracticePlayerRouteScreen extends ConsumerWidget {
     required this.sourceId,
     this.segmentId,
     this.planId,
+    this.openAudio = false,
     this.resumeBookmark,
     super.key,
   });
@@ -27,6 +29,7 @@ class PracticePlayerRouteScreen extends ConsumerWidget {
   final String sourceId;
   final String? segmentId;
   final String? planId;
+  final bool openAudio;
   final PracticeResumeBookmark? resumeBookmark;
 
   @override
@@ -108,6 +111,7 @@ class PracticePlayerRouteScreen extends ConsumerWidget {
         ? candidate
         : null;
     return PracticePlayerScreen(
+      openAudio: openAudio,
       source: source,
       initialSegment: validPlan?.segmentId == null ? null : segment,
       planId: validPlan?.id,
@@ -129,6 +133,7 @@ class PracticePlayerRouteScreen extends ConsumerWidget {
     final requestedSegmentId = usePlanSegment ? planSegmentId : segmentId;
     if (requestedSegmentId == null) {
       return PracticePlayerScreen(
+        openAudio: openAudio,
         source: source,
         planId: effectivePlanId,
         defaultPlaybackSpeed: defaultPlaybackSpeed,
@@ -140,6 +145,7 @@ class PracticePlayerRouteScreen extends ConsumerWidget {
       loading: () =>
           const Scaffold(body: Center(child: CircularProgressIndicator())),
       error: (_, _) => PracticePlayerScreen(
+        openAudio: openAudio,
         source: source,
         planId: effectivePlanId,
         defaultPlaybackSpeed: defaultPlaybackSpeed,
@@ -149,6 +155,7 @@ class PracticePlayerRouteScreen extends ConsumerWidget {
             .where((segment) => segment.id == requestedSegmentId)
             .firstOrNull;
         return PracticePlayerScreen(
+          openAudio: openAudio,
           source: source,
           initialSegment: initialSegment,
           planId: initialSegment == null ? null : effectivePlanId,
@@ -165,6 +172,7 @@ class PracticePlayerScreen extends StatelessWidget {
     this.initialSegment,
     this.planId,
     this.defaultPlaybackSpeed = 1.0,
+    this.openAudio = false,
     this.resumeBookmark,
     this.resumeSegment,
     super.key,
@@ -174,6 +182,7 @@ class PracticePlayerScreen extends StatelessWidget {
   final PracticeSegment? initialSegment;
   final String? planId;
   final double defaultPlaybackSpeed;
+  final bool openAudio;
   final PracticeResumeBookmark? resumeBookmark;
   final PracticeSegment? resumeSegment;
 
@@ -182,6 +191,7 @@ class PracticePlayerScreen extends StatelessWidget {
     if (source.platform == SourcePlatform.local &&
         source.kind == SourceKind.video) {
       return LocalVideoPlayerScreen(
+        openAudio: openAudio,
         source: source,
         initialSegment: initialSegment,
         planId: planId,
@@ -218,19 +228,30 @@ class PracticePlayerScreen extends StatelessWidget {
       return InstagramPreviewScreen(source: source, post: post);
     }
 
-    return Scaffold(
-      appBar: AppBar(title: Text(source.title)),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('此链接可从原平台查看。', textAlign: TextAlign.center),
-              OpenOriginalSourceButton(source: source),
-            ],
+    return PracticePage(
+      scene: PracticeScene.playing,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PracticeHeading(source.title),
+          const SizedBox(height: 24),
+          PracticeSurface(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              children: [
+                const Icon(
+                  Icons.link_rounded,
+                  color: PracticeColors.lime,
+                  size: 42,
+                ),
+                const SizedBox(height: 12),
+                const Text('此链接可从原平台查看。', textAlign: TextAlign.center),
+                const SizedBox(height: 16),
+                OpenOriginalSourceButton(source: source),
+              ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
@@ -243,13 +264,17 @@ class _PlayerUnavailableView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('练习播放器')),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Text(message, textAlign: TextAlign.center),
-        ),
+    return PracticePage(
+      scene: PracticeScene.playing,
+      child: Column(
+        children: [
+          const PracticeHeading('练习播放器'),
+          const SizedBox(height: 24),
+          PracticeSurface(
+            padding: const EdgeInsets.all(24),
+            child: Text(message, textAlign: TextAlign.center),
+          ),
+        ],
       ),
     );
   }

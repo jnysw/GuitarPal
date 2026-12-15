@@ -7,7 +7,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
-import 'package:guitar_pal/core/database/app_database.dart';
+
+import 'support/practice_screen_capture.dart';
+
+import 'package:guitar_pal/core/database/app_database.dart'
+    hide PracticeRecording;
 import 'package:guitar_pal/core/database/database_providers.dart';
 import 'package:guitar_pal/domain/practice_source/practice_source.dart'
     as domain;
@@ -26,10 +30,16 @@ import 'package:guitar_pal/features/chords/chord_providers.dart';
 import 'package:guitar_pal/features/chords/data/chord_preferences.dart';
 import 'package:guitar_pal/features/player/widgets/guitar_chord_diagram.dart';
 
+import 'package:guitar_pal/core/platform/practice_audio_recorder.dart';
+import 'package:guitar_pal/domain/practice_recording/practice_recording.dart';
+import 'package:guitar_pal/features/recordings/data/drift_practice_recording_repository.dart';
+
+import 'support/performance_comparison_fixture.dart';
 import 'support/video_analysis_fixture.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
   testWidgets(
     'video toolbar runs extraction, automatic task binding and in-place chord calibration without extra routes',
     (tester) async {
@@ -51,7 +61,7 @@ void main() {
         id: 'workspace-source',
         platform: domain.SourcePlatform.local,
         kind: domain.SourceKind.video,
-        title: '本地视频 · 页内分析验证',
+        title: '晴天',
         canonicalUri: video.uri,
         createdAt: now,
         updatedAt: now,
@@ -70,7 +80,24 @@ void main() {
           );
       final repository = AlgorithmTaskRepository(database);
       final api = _WorkspaceApi();
+      final takeId = 'history-${now.microsecondsSinceEpoch}';
+      final recording = PracticeRecording(
+        id: takeId,
+        sourceId: source.id,
+        kind: PracticeRecordingKind.segmentTake,
+        filePath: 'practice_recordings/$takeId.m4a',
+        title: '副歌 A · 第 2 遍',
+        duration: const Duration(milliseconds: 6200),
+        referenceStart: const Duration(seconds: 1),
+        referenceEnd: const Duration(milliseconds: 5650),
+        referenceSpeed: .75,
+        recordedAt: now,
+      );
+      final file = File('${root.path}/${recording.filePath}');
       try {
+        await file.parent.create(recursive: true);
+        await file.writeAsBytes(base64Decode(comparisonAudioABase64));
+        await DriftPracticeRecordingRepository(database).save(recording);
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
@@ -88,6 +115,7 @@ void main() {
               ),
             ],
             child: MaterialApp(
+              debugShowCheckedModeBanner: false,
               home: Builder(
                 builder: (context) => Scaffold(
                   body: TextButton(
@@ -123,6 +151,7 @@ void main() {
                   )
                   .enabled,
         );
+        await capturePracticeScreen(tester, 'studio-portrait');
         await tester.tap(find.byKey(const Key('local_video_analysis_menu')));
         await tester.pump(const Duration(milliseconds: 350));
         await tester.tap(find.text('扒和弦'));
@@ -162,18 +191,23 @@ void main() {
         expect(task.linkedSourceId, source.id);
         expect(jsonDecode(task.mediaBindingJson!)['startMs'], 0);
         expect(find.text('关联曲目／计划'), findsNothing);
+        await capturePracticeScreen(tester, 'studio-audio');
+        final compact = find.bySemanticsLabel(RegExp('当前和弦 '));
+        expect(compact, findsWidgets);
         if (automatic) {
-          expect(find.text('当前和弦 —'), findsOneWidget);
-          expect(find.text('自动对齐原音频'), findsOneWidget);
+          expect(find.bySemanticsLabel(RegExp('当前和弦 —')), findsOneWidget);
+          expect(find.textContaining('自动对齐原音频'), findsOneWidget);
         } else {
-          expect(find.text('当前和弦 C'), findsOneWidget);
-          expect(
-            find.text('按分析区间起点显示 · 静音偏移待校准'),
-            findsOneWidget,
-          );
+          expect(find.bySemanticsLabel(RegExp('当前和弦 C')), findsOneWidget);
+          expect(find.textContaining('静音偏移待校准'), findsOneWidget);
         }
         await _tapVisible(tester, find.text(automatic ? '微调和弦时间' : '与视频时间校准'));
         await tester.pump(const Duration(milliseconds: 350));
+        await capturePracticeScreen(tester, 'studio-calibrate');
+        await tester.enterText(find.byType(TextFormField), '99');
+        await tester.tap(find.text('确认'));
+        await tester.pump();
+        expect(find.textContaining('可选范围'), findsOneWidget);
         await tester.enterText(find.byType(TextFormField), '0');
         await tester.tap(find.text('确认'));
         await _spin(tester, () => find.text('调整人工校准').evaluate().isNotEmpty);
@@ -187,7 +221,10 @@ void main() {
               .widget<VideoAnalysisPanel>(find.byType(VideoAnalysisPanel))
               .controller;
           await c.seek(const Duration(milliseconds: 1500));
-          await _spin(tester, () => find.text('当前和弦 C').evaluate().isNotEmpty);
+          await _spin(
+            tester,
+            () => find.bySemanticsLabel(RegExp('当前和弦 C')).evaluate().isNotEmpty,
+          );
         }
         await _tapVisible(
           tester,
@@ -197,7 +234,12 @@ void main() {
             .widget<VideoAnalysisPanel>(find.byType(VideoAnalysisPanel))
             .controller;
         await _spin(tester, () => controller.position.inMilliseconds >= 3000);
-        await _spin(tester, () => find.text('当前和弦 Am').evaluate().isNotEmpty);
+        await _spin(
+          tester,
+          () => find.bySemanticsLabel(RegExp('当前和弦 Am')).evaluate().isNotEmpty,
+        );
+        await tester.tap(find.text('展开预览'));
+        await tester.pump(const Duration(milliseconds: 400));
         await _spin(
           tester,
           () =>
@@ -233,6 +275,24 @@ void main() {
                       .onChanged !=
                   null,
         );
+        expect(
+          tester
+              .widget<SwitchListTile>(
+                find.byKey(const Key('chord_show_diagrams')),
+              )
+              .value,
+          isTrue,
+        );
+        await _tapVisible(tester, find.byKey(const Key('chord_show_diagrams')));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(
+          tester
+              .widget<SwitchListTile>(
+                find.byKey(const Key('chord_show_diagrams')),
+              )
+              .value,
+          isFalse,
+        );
         await _tapVisible(tester, find.byKey(const Key('chord_show_diagrams')));
         await _tapVisible(tester, find.byKey(const Key('chord_left_handed')));
         await _spin(
@@ -259,6 +319,7 @@ void main() {
           debugPrint('CHORD_QA_READY');
           await Future<void>.delayed(const Duration(seconds: 20));
         }
+        await capturePracticeScreen(tester, 'studio-finger');
         await tester.tap(find.byTooltip('关闭指法设置'));
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.byType(GuitarChordDiagram), findsOneWidget);
@@ -287,19 +348,101 @@ void main() {
         );
         expect(find.byKey(const Key('local_video_set_loop_a')), findsOneWidget);
         expect(controller.loopController.range!.start.inMilliseconds, 3250);
+        await capturePracticeScreen(tester, 'studio-loop');
+        await tester.tap(find.byKey(const Key('practice_toggle_preview')));
+        await tester.pump(const Duration(milliseconds: 360));
+        expect(find.byKey(const Key('local_video_fullscreen')), findsNothing);
+        expect(find.byKey(const Key('chord_follow_scroll')), findsOneWidget);
+        await capturePracticeScreen(tester, 'studio-dual');
+        await _tapVisible(
+          tester,
+          find.byKey(const Key('practice_volume_settings')),
+        );
+        final volumeSlider = find.byKey(const Key('playback_volume_slider'));
+        await _spin(
+          tester,
+          () => volumeSlider.hitTestable().evaluate().isNotEmpty,
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        final rect = tester.getRect(volumeSlider);
+        expect(rect.height, greaterThan(rect.width));
+        await tester.tapAt(rect.center);
+        await _spin(tester, () => (controller.volume - .50).abs() <= .02);
+        await capturePracticeScreen(tester, 'studio-volume');
+        await _tapVisible(
+          tester,
+          find.byKey(const Key('playback_volume_mute')),
+        );
+        await _spin(tester, () => controller.volume == 0);
+        await tester.tapAt(const Offset(20, 100));
+        await _spin(tester, () => volumeSlider.evaluate().isEmpty);
+        await _tapVisible(
+          tester,
+          find.byKey(const Key('practice_volume_settings')),
+        );
+        await _spin(
+          tester,
+          () => volumeSlider.hitTestable().evaluate().isNotEmpty,
+        );
+        await _tapVisible(
+          tester,
+          find.byKey(const Key('playback_volume_mute')),
+        );
+        await _spin(tester, () => (controller.volume - .50).abs() <= .02);
+        await tester.binding.handlePopRoute();
+        await _spin(tester, () => volumeSlider.evaluate().isEmpty);
+        await _tapVisible(
+          tester,
+          find.byKey(const Key('practice_speed_settings')),
+        );
+        final speedPanel = find.byTooltip('关闭倍速设置');
+        await _spin(tester, () => speedPanel.evaluate().isNotEmpty);
+        await capturePracticeScreen(tester, 'studio-speed');
+        await _tapVisible(tester, speedPanel);
+        await _spin(tester, () => speedPanel.evaluate().isEmpty);
+        expect(controller.loopController.range!.start.inMilliseconds, 3250);
+        await tester.tap(find.byKey(const Key('practice_toggle_preview')));
+        await tester.pump();
         if (const bool.fromEnvironment('CAPTURE_PRACTICE_LAYOUT_QA')) {
           debugPrint('PRACTICE_LAYOUT_QA_READY');
           await Future<void>.delayed(const Duration(seconds: 15));
         }
         await tester.tap(find.byKey(const Key('practice_section_3')));
         await tester.pump(const Duration(milliseconds: 300));
-        expect(find.text('我的练习片段'), findsOneWidget);
+        expect(find.text('已存片段'), findsOneWidget);
         await tester.tap(find.byKey(const Key('practice_section_2')));
         await tester.pump(const Duration(milliseconds: 300));
         expect(
           find.byKey(const Key('practice_recording_start')),
           findsOneWidget,
         );
+        await capturePracticeScreen(tester, 'studio-record');
+        const mic = MethodChannelPracticeAudioRecorder();
+        await _tapVisible(tester, find.byKey(Key('history_play_$takeId')));
+        await _spin(
+          tester,
+          () => find.byKey(const Key('review_waveform')).evaluate().isNotEmpty,
+        );
+        await _spin(tester, () => find.byTooltip('暂停录音').evaluate().isNotEmpty);
+        expect((await mic.playbackSnapshot()).isPlaying, isTrue);
+        await capturePracticeScreen(tester, 'studio-review');
+        await _tapVisible(tester, find.byKey(const Key('review_toggle')));
+        await tester.pump(const Duration(milliseconds: 260));
+        expect((await mic.playbackSnapshot()).isPlaying, isFalse);
+        await _tapVisible(tester, find.byKey(const Key('review_back_5')));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(
+          tester
+              .widget<Slider>(
+                find.byKey(const Key('review_recording_position')),
+              )
+              .value,
+          0,
+        );
+        await _tapVisible(tester, find.byTooltip('关闭录音回听'));
+        await tester.pump(const Duration(milliseconds: 500));
+        expect((await mic.playbackSnapshot()).isLoaded, isFalse);
+        expect(controller.isPlaying, isFalse);
         await tester.tap(find.byKey(const Key('practice_section_1')));
         await tester.pump(const Duration(milliseconds: 300));
         expect(
@@ -329,6 +472,8 @@ void main() {
           find.byKey(PracticeSegmentEditorKeys.title),
           '和弦选区练习',
         );
+        FocusManager.instance.primaryFocus?.unfocus();
+        await capturePracticeScreen(tester, 'studio-save');
         await _tapVisible(tester, find.byKey(PracticeSegmentEditorKeys.save));
         await _spin(tester, () => find.text('片段已保存并应用').evaluate().isNotEmpty);
         final segments = await database.select(database.practiceSegments).get();
@@ -336,11 +481,49 @@ void main() {
         expect(segments.single.startMilliseconds, 3250);
         expect(segments.single.endMilliseconds, 8000);
         expect(segments.single.title, '和弦选区练习');
+        await tester.tap(find.byKey(const Key('practice_section_3')));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(find.text('和弦选区练习'), findsOneWidget);
+        final noteCard = find.byKey(const Key('active_segment_note'));
+        if (const bool.fromEnvironment('PRACTICE_UI_QA')) {
+          ScaffoldMessenger.of(tester.element(noteCard))
+              .removeCurrentSnackBar();
+        }
+        await capturePracticeScreen(tester, 'studio-clips');
+        final previousSpeed = controller.speed;
+        await _tapVisible(tester, noteCard);
+        final noteEditor = find.byKey(PracticeSegmentEditorKeys.note);
+        await _spin(tester, () => noteEditor.evaluate().isNotEmpty);
+        expect(find.text('片段笔记'), findsOneWidget);
+        expect(find.byKey(PracticeSegmentEditorKeys.title), findsNothing);
+        const note = '换 G 前先松开食指。';
+        await tester.enterText(noteEditor, note);
+        FocusManager.instance.primaryFocus?.unfocus();
+        await capturePracticeScreen(tester, 'studio-note');
+        await _tapVisible(tester, find.byKey(PracticeSegmentEditorKeys.save));
+        await _spin(
+          tester,
+          () =>
+              find.text(note).evaluate().isNotEmpty &&
+              noteEditor.evaluate().isEmpty,
+        );
+        expect(
+          (await database.select(database.practiceSegments).getSingle()).note,
+          note,
+        );
+        expect(controller.loopController.range!.start.inMilliseconds, 3250);
+        expect(controller.loopController.range!.end.inMilliseconds, 8000);
+        expect(controller.speed, previousSpeed);
+        await tester.tap(find.byKey(const Key('practice_section_0')));
+        await tester.pump(const Duration(milliseconds: 300));
         final chordLane = find.byKey(const Key('chord_follow_scroll'));
         final toggleChords = find.byKey(
           const Key('video_chord_display_toggle'),
         );
-        await _spin(tester, () => toggleChords.hitTestable().evaluate().isNotEmpty);
+        await _spin(
+          tester,
+          () => toggleChords.hitTestable().evaluate().isNotEmpty,
+        );
         await tester.tap(toggleChords);
         await tester.pump();
         expect(chordLane, findsNothing);
@@ -374,13 +557,112 @@ void main() {
         await _spin(tester, () => fullscreen.evaluate().isEmpty);
         await tester.pump(const Duration(milliseconds: 600));
         expect(chordLane, findsOneWidget);
-        expect(find.text(automatic ? '微调和弦时间' : '调整人工校准'), findsOneWidget);
+        expect(
+          find.text(automatic ? '微调和弦时间' : '调整人工校准', skipOffstage: false),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('practice_orientation')));
+        final menu = find.byKey(const Key('practice_layout_menu'));
+        await _spin(tester, () => menu.hitTestable().evaluate().isNotEmpty);
+        await tester.pump(const Duration(milliseconds: 600));
+        await capturePracticeScreen(tester, 'studio-land-tools');
+        await tester.tap(find.byKey(const Key('practice_follow_tab')));
+        await tester.pump(const Duration(milliseconds: 350));
+        await capturePracticeScreen(tester, 'studio-land-follow');
+        await tester.tap(find.byKey(const Key('video_chord_settings')));
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(
+          find.byKey(const Key('local_video_position_slider')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('chord_show_diagrams')), findsOneWidget);
+        await capturePracticeScreen(tester, 'studio-land-fingers');
+        await tester.tap(find.byTooltip('关闭指法设置'));
+        await tester.pump();
+        for (final choice in ['教学优先', '工具优先', '收起教学']) {
+          await tester.tap(menu);
+          await tester.pump(const Duration(milliseconds: 350));
+          await tester.tap(find.text(choice));
+          await tester.pump(const Duration(milliseconds: 400));
+          expect(controller.loopController.range!.start.inMilliseconds, 3250);
+          expect(
+            find.byKey(const Key('local_video_position_slider')),
+            findsOneWidget,
+          );
+        }
+        await capturePracticeScreen(tester, 'studio-land-wide');
+        await tester.tap(find.byKey(const Key('practice_peek')));
+        await tester.pump();
+        await tester.tap(find.text('恢复分栏'));
+        await tester.pump();
+        await tester.drag(
+          find.byKey(const Key('practice_layout_handle')),
+          const Offset(75, 0),
+        );
+        await tester.pump();
+        await tester.drag(
+          find.byKey(const Key('practice_layout_handle')),
+          const Offset(-460, 0),
+        );
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('practice_peek')));
+        await tester.pump();
+        await capturePracticeScreen(tester, 'studio-land-peek');
+        await tester.tap(find.byTooltip('收起预览'));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('practice_peek')));
+        await tester.pump();
+        await tester.tap(find.text('恢复分栏'));
+        await tester.pump();
+        expect(controller.loopController.range!.start.inMilliseconds, 3250);
+        await tester.tap(find.byKey(const Key('practice_tools_tab')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('practice_section_1')));
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          tester
+              .widget<VideoAnalysisPanel>(find.byType(VideoAnalysisPanel))
+              .controller,
+          same(controller),
+        );
+        final scopeButton = find.byKey(const Key('practice_analysis_scope'));
+        await _tapVisible(tester, scopeButton);
+        final rangeChoice = find.byKey(const Key('practice_scope_range'));
+        await _spin(tester, () => rangeChoice.evaluate().isNotEmpty);
+        expect(tester.widget<Switch>(rangeChoice).value, isFalse);
+        await _tapVisible(tester, rangeChoice);
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(tester.widget<Switch>(rangeChoice).value, isTrue);
+        expect(find.text('00:03.25 – 00:08'), findsWidgets);
+        await capturePracticeScreen(tester, 'studio-land-scope');
+        await _tapVisible(tester, find.byTooltip('关闭分析范围'));
+        await _spin(tester, () => rangeChoice.evaluate().isEmpty);
+        await _tapVisible(tester, scopeButton);
+        await _spin(tester, () => rangeChoice.evaluate().isNotEmpty);
+        expect(tester.widget<Switch>(rangeChoice).value, isFalse);
+        await tester.binding.handlePopRoute();
+        await _spin(tester, () => rangeChoice.evaluate().isEmpty);
+        expect(api.uploads, 1);
+        await tester.tap(find.byKey(const Key('practice_orientation')));
+        await _spin(tester, () => menu.evaluate().isEmpty);
+        await tester.pump(const Duration(milliseconds: 500));
+        await _tapVisible(tester, find.byKey(const Key('video_stems_tab')));
+        await _spin(tester, () => find.text('分离音轨').evaluate().isNotEmpty);
+        await _tapVisible(
+          tester,
+          find.byKey(const Key('video_analysis_range')),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text('00:03.25 – 00:08'), findsWidgets);
+        await capturePracticeScreen(tester, 'studio-first-stems');
+        expect(api.uploads, 1);
+        expect(controller.loopController.range!.start.inMilliseconds, 3250);
         await controller.play();
         await _spin(tester, () => controller.isPlaying);
         await Future<void>.delayed(const Duration(milliseconds: 1300));
         await controller.pause();
         await tester.pump(const Duration(milliseconds: 200));
-        await tester.pageBack();
+        await tester.tap(find.byTooltip('返回').first);
         await _spin(
           tester,
           () => find.byType(LocalVideoPlayerScreen).evaluate().isEmpty,
@@ -389,11 +671,26 @@ void main() {
         final sessions = await database
             .select(database.practiceSessions)
             .watch()
-            .firstWhere((rows) => rows.isNotEmpty)
+            .firstWhere((rows) => rows.length >= 2)
             .timeout(const Duration(seconds: 5));
-        expect(sessions, hasLength(1));
+        // Saving the new segment switches attribution. Resizing, opening
+        // fingering and toggling fullscreen must not start any more sessions.
+        expect(sessions, hasLength(2));
         expect(
-          sessions.single.activeDurationMilliseconds,
+          sessions.map((s) => s.segmentId),
+          unorderedEquals([null, segments.single.id]),
+        );
+        expect(
+          sessions.every(
+            (s) =>
+                s.sourceId == source.id &&
+                s.activeDurationMilliseconds > 0 &&
+                s.completed,
+          ),
+          isTrue,
+        );
+        expect(
+          sessions.fold<int>(0, (sum, s) => sum + s.activeDurationMilliseconds),
           inInclusiveRange(
             playDuringAnalysis.elapsedMilliseconds + 1000,
             playDuringAnalysis.elapsedMilliseconds + 2500,
@@ -409,6 +706,7 @@ void main() {
         }
         await database.close();
         await video.delete();
+        if (await file.exists()) await file.delete();
         if (await chordPrefsRoot.exists()) {
           await chordPrefsRoot.delete(recursive: true);
         }

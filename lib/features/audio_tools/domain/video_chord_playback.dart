@@ -28,8 +28,7 @@ class VideoChordPlayback {
       : automatic
       ? '自动对齐原音频'
       : '静音偏移待校准';
-  int? currentIndex(int sourceMs) {
-    if (sourceMs < binding.startMs || sourceMs >= binding.endMs) return null;
+  int _firstAfter(int sourceMs) {
     final position = sourceMs - zeroMs;
     var lo = 0, hi = result.segments.length;
     while (lo < hi) {
@@ -40,7 +39,13 @@ class VideoChordPlayback {
         hi = mid;
       }
     }
-    final index = lo - 1;
+    return lo;
+  }
+
+  int? currentIndex(int sourceMs) {
+    if (sourceMs < binding.startMs || sourceMs >= binding.endMs) return null;
+    final position = sourceMs - zeroMs;
+    final index = _firstAfter(sourceMs) - 1;
     return index >= 0 && position < result.segments[index].end.inMilliseconds
         ? index
         : null;
@@ -51,11 +56,12 @@ class VideoChordPlayback {
     return index == null ? null : result.segments[index];
   }
 
-  LegacyChordSegment? next(int sourceMs) => sourceMs >= binding.endMs
-      ? null
-      : result.segments
-            .where((s) => zeroMs + s.start.inMilliseconds > sourceMs)
-            .firstOrNull;
+  LegacyChordSegment? next(int sourceMs) {
+    if (sourceMs >= binding.endMs) return null;
+    final next = _firstAfter(sourceMs);
+    return next < result.segments.length ? result.segments[next] : null;
+  }
+
   int sourceStart(LegacyChordSegment segment) =>
       zeroMs + segment.start.inMilliseconds;
 }

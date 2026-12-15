@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -9,11 +8,9 @@ import '../../chords/chord_providers.dart';
 import '../../segments/presentation/practice_segment_timecode.dart';
 import 'chord_practice_sheet.dart';
 import 'scrolling_chord_lane.dart';
-import '../../audio_tools/algorithm_providers.dart';
+import 'chord_track_provider.dart';
+import 'practice_chord_board.dart';
 import '../../audio_tools/domain/algorithm_task.dart';
-import '../../audio_tools/domain/legacy_algorithm_models.dart';
-import '../../audio_tools/domain/video_analysis_binding.dart';
-import '../../audio_tools/domain/video_chord_playback.dart';
 
 /// A live chord readout beside the video, with optional practice controls.
 class VideoChordPlaybackStrip extends ConsumerStatefulWidget {
@@ -21,6 +18,7 @@ class VideoChordPlaybackStrip extends ConsumerStatefulWidget {
     super.key,
     required this.sourceId,
     required this.path,
+    this.bindingPath,
     required this.controller,
     required this.onCalibrate,
     this.compact = false,
@@ -28,11 +26,20 @@ class VideoChordPlaybackStrip extends ConsumerStatefulWidget {
     this.enabled = true,
     this.expanded = true,
     this.onToggleExpanded,
+    this.layout,
+    this.onAnalyse,
+    this.onTogglePreview,
+    this.onFingering,
+    this.segmentTitle,
   });
   final String sourceId, path;
+  final String? bindingPath;
+  final String? segmentTitle;
   final LocalVideoPlaybackController controller;
   final ValueChanged<AlgorithmTaskRecord> onCalibrate;
-  final VoidCallback? onToggleExpanded;
+  final VoidCallback? onToggleExpanded, onAnalyse, onTogglePreview;
+  final ChordBoardLayout? layout;
+  final ValueChanged<ChordTrack>? onFingering;
   final bool compact, enabled, showTimeline, expanded;
   @override
   ConsumerState<VideoChordPlaybackStrip> createState() =>
@@ -41,64 +48,24 @@ class VideoChordPlaybackStrip extends ConsumerStatefulWidget {
 
 class _VideoChordPlaybackStripState
     extends ConsumerState<VideoChordPlaybackStrip> {
-  List<AlgorithmTaskRecord>? _cachedTasks;
-  final _results =
-      <({AlgorithmTaskRecord task, VideoChordPlayback playback})>[];
-  String? _cachedPath, _cachedSource;
-
   @override
   Widget build(BuildContext context) {
-    final tasks =
-        ref.watch(algorithmTasksProvider).asData?.value ??
-        const <AlgorithmTaskRecord>[];
-    if (!identical(tasks, _cachedTasks) ||
-        _cachedPath != widget.path ||
-        _cachedSource != widget.sourceId) {
-      _cachedTasks = tasks;
-      _cachedPath = widget.path;
-      _cachedSource = widget.sourceId;
-      _results.clear();
-      FileStat? stat;
-      final ranges = <(int, int)>{};
-      for (final task in tasks) {
-        if (task.linkedSourceId != widget.sourceId ||
-            task.operation != AlgorithmOperation.chords ||
-            task.resultJson == null ||
-            task.mediaBindingJson == null) {
-          continue;
-        }
-        try {
-          final binding = VideoAnalysisBinding.fromJson(
-            algorithmObject(jsonDecode(task.mediaBindingJson!)),
-          );
-          if (!binding.matches(
-            widget.sourceId,
-            widget.path,
-            stat ??= File(widget.path).statSync(),
-          )) {
-            continue;
-          }
-          final range = (binding.startMs, binding.endMs);
-          if (ranges.contains(range)) continue;
-          final result = LegacyChordResult.fromJson(
-            algorithmObject(jsonDecode(task.resultJson!)),
-          );
-          if (binding.manualChordZeroMs != null &&
-              binding.manualChordZeroMs! + result.duration.inMilliseconds >
-                  binding.endMs + 20) {
-            continue;
-          }
-          ranges.add(range);
-          _results.add((
-            task: task,
-            playback: VideoChordPlayback(result, binding),
-          ));
-        } on Object {
-          continue;
-        }
-      }
+    final tracks = ref.watch(
+      chordTracksProvider((
+        sourceId: widget.sourceId,
+        path: widget.path,
+        bindingPath: widget.bindingPath,
+      )),
+    );
+    final layout = widget.layout;
+    if (tracks.isEmpty) {
+      if (layout == null) return const SizedBox.shrink();
+      return ChordPrompt(
+        layout: layout,
+        onAnalyse: widget.enabled ? widget.onAnalyse : null,
+        onTogglePreview: widget.onTogglePreview,
+      );
     }
-    if (_results.isEmpty) return const SizedBox.shrink();
     final showDiagrams =
         ref.watch(chordPreferencesProvider).asData?.value.showDiagrams ?? false;
     return AnimatedBuilder(
@@ -107,7 +74,7 @@ class _VideoChordPlaybackStripState
         final position = widget.controller.position.inMilliseconds;
         final loopController = widget.controller.loopController;
         final loop = loopController.enabled ? loopController.range : null;
-        final covering = _results.where((entry) {
+        final covering = tracks.where((entry) {
           final binding = entry.playback.binding;
           return position >= binding.startMs && position < binding.endMs;
         });
@@ -118,11 +85,39 @@ class _VideoChordPlaybackStripState
                 return binding.startMs == loop.start.inMilliseconds &&
                     binding.endMs == loop.end.inMilliseconds;
               }).firstOrNull;
-        final selected = matchingLoop ?? covering.firstOrNull ?? _results.first;
+        final selected = matchingLoop ?? covering.firstOrNull ?? tracks.first;
         final data = selected.playback;
         final binding = data.binding;
         final current = data.current(position);
         final label = current?.displayLabel ?? '—';
+        if (layout != null) {
+          return PracticeChordBoard(
+            layout: layout,
+            track: selected,
+            segmentTitle: widget.segmentTitle,
+            controller: widget.controller,
+            enabled: widget.enabled,
+            onCalibrate: () => widget.onCalibrate(selected.task),
+            onTogglePreview: widget.onTogglePreview,
+            onToggleExpanded: widget.onToggleExpanded,
+            expanded: widget.expanded,
+            showDiagrams: showDiagrams,
+            onFingering: widget.onFingering == null
+                ? null
+                : () => widget.onFingering!(selected),
+            onSeek: (ms) async {
+              if (!binding.matches(
+                    widget.sourceId,
+                    widget.bindingPath ?? widget.path,
+                    await File(widget.path).stat(),
+                  ) ||
+                  !mounted) {
+                return;
+              }
+              await widget.controller.seek(Duration(milliseconds: ms));
+            },
+          );
+        }
         final colors = Theme.of(context).colorScheme;
         return Material(
           color: colors.surfaceContainer,
@@ -166,7 +161,7 @@ class _VideoChordPlaybackStripState
                                   : '按分析区间起点显示 · 静音偏移待校准',
                               style: const TextStyle(fontSize: 11),
                             ),
-                          if (widget.expanded && _results.length > 1)
+                          if (widget.expanded && tracks.length > 1)
                             Text(
                               binding.startMs == 0 &&
                                       binding.endMs == binding.sourceDurationMs
@@ -245,7 +240,7 @@ class _VideoChordPlaybackStripState
                     onSeek: (target) async {
                       if (!data.binding.matches(
                             widget.sourceId,
-                            widget.path,
+                            widget.bindingPath ?? widget.path,
                             await File(widget.path).stat(),
                           ) ||
                           !mounted) {

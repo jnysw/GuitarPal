@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +8,7 @@ import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
+import '../../app/practice_design/practice_design.dart';
 import '../../domain/practice_segment/practice_segment.dart';
 import '../../domain/practice_source/practice_source.dart';
 import '../../media/adapters/online_video_links.dart';
@@ -26,6 +26,9 @@ import 'application/practice_resume.dart';
 import 'practice_resume_providers.dart';
 import 'presentation/fullscreen_practice_actions.dart';
 import 'widgets/online_practice_segments.dart';
+import 'widgets/online_practice_frame.dart';
+import 'widgets/practice_segment_panel.dart';
+import 'widgets/practice_transport_bar.dart';
 import 'widgets/open_original_source_button.dart';
 import 'widgets/precise_playback_speed_control.dart';
 
@@ -68,6 +71,8 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
   int _loadRevision = 0;
   int _displayRevision = 0;
   bool _fullscreen = false;
+  OnlineTool _tool = OnlineTool.loop;
+  Duration? _scrub;
 
   Uri get _origin => Uri.https(
     defaultTargetPlatform == TargetPlatform.iOS
@@ -296,12 +301,14 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
     }
   }
 
-  Future<void> _showSpeed(YouTubePlaybackController player) =>
-      showFullscreenPlaybackSpeedSheet(
-        context: context,
-        player: player,
-        buildControl: (_) => _speed(player),
-      );
+  Future<void> _showSpeed(
+    YouTubePlaybackController player, [
+    BuildContext? host,
+  ]) => showPracticeSpeedSheet(
+    context: host ?? context,
+    player: player,
+    buildControl: (_) => _speed(player),
+  );
 
   void _message(String message) {
     ScaffoldMessenger.of(context)
@@ -347,98 +354,154 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
   @override
   Widget build(BuildContext context) {
     final player = _player;
-    final segments =
-        ref.watch(practiceSegmentsProvider(widget.source.id)).asData?.value ??
-        const [];
+    final segments = ref.watch(practiceSegmentsProvider(widget.source.id));
+    final items = segments.asData?.value ?? const <PracticeSegment>[];
+    if (player == null || _web == null) {
+      return PracticePage(
+        scene: PracticeScene.playing,
+        child: Column(
+          children: [
+            PracticeHeading(widget.source.title),
+            const SizedBox(height: 28),
+            const Text('此设备暂时无法加载 YouTube 播放器。'),
+            const SizedBox(height: 16),
+            OpenOriginalSourceButton(source: widget.source),
+          ],
+        ),
+      );
+    }
     return PopScope(
       canPop: !_fullscreen,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop && _fullscreen) unawaited(_toggleFullscreen());
       },
-      child: Scaffold(
-        backgroundColor: _fullscreen ? Colors.black : null,
-        appBar: _fullscreen
-            ? null
-            : AppBar(
-                title: Text(
-                  widget.source.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                actions: [
-                  if (player != null)
-                    IconButton(
-                      key: const Key('youtube_app_fullscreen'),
-                      onPressed: _toggleFullscreen,
-                      tooltip: '全屏练习',
-                      icon: const Icon(Icons.fullscreen_rounded),
+      child: OnlinePracticeFrame(
+        title: widget.source.title,
+        fullscreen: _fullscreen,
+        actions: [
+          RoundAction(Icons.refresh_rounded, '刷新播放器', _load, plain: true),
+          RoundAction(
+            Icons.fullscreen_rounded,
+            '全屏练习',
+            _toggleFullscreen,
+            key: const Key('youtube_app_fullscreen'),
+          ),
+        ],
+        video: WebViewWidget(
+          key: const Key('youtube_web_surface'),
+          controller: _web!,
+        ),
+        fullscreenFooter: ListenableBuilder(
+          listenable: player,
+          builder: (_, _) => _fullscreenControls(player, items),
+        ),
+        transport: ListenableBuilder(
+          listenable: player,
+          builder: (context, _) => PracticeTransportBar(
+            id: 'youtube',
+            compact: true,
+            ready: player.canSeek,
+            loopController: player.loop,
+            position: _scrub ?? player.position,
+            duration: player.duration,
+            segments: items,
+            onActivateSegment: _activate,
+            onPlayPause: player.ready ? player.playPause : null,
+            isPlaying: player.isPlaying,
+            speed: player.speed,
+            previewPosition: (time) => setState(() => _scrub = time),
+            seek: (time) {
+              if (_scrub != null) setState(() => _scrub = null);
+              unawaited(player.seek(time));
+            },
+            onSpeed: () => _showSpeed(player, context),
+            extraAction: OpenOriginalSourceButton(
+              source: widget.source,
+              compact: true,
+            ),
+          ),
+        ),
+        tools: ListenableBuilder(
+          listenable: player,
+          builder: (context, _) {
+            final range = player.loop.range;
+            final editor = OnlineSegmentEditor(
+              source: widget.source,
+              duration: player.duration,
+              initialValue: range == null
+                  ? null
+                  : PracticeSegmentEditorResult(
+                      title:
+                          '片段 ${formatPracticeTimecode(range.start)}–${formatPracticeTimecode(range.end)}',
+                      start: range.start,
+                      end: range.end,
+                      preferredSpeed: player.speed,
                     ),
-                ],
+              onBeforeEdit: player.pause,
+              onActivate: player.canSeek ? _activate : null,
+            );
+            void create() => unawaited(editor.edit(context, ref));
+            final wide =
+                MediaQuery.orientationOf(context) == Orientation.landscape;
+            return OnlinePracticeTools(
+              active: _tool,
+              onSelect: (tab) => setState(() => _tool = tab),
+              notice: player.error != null
+                  ? PracticeSurface(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        children: [
+                          Text(player.error!),
+                          TextButton(
+                            onPressed: _load,
+                            child: const Text('重试加载'),
+                          ),
+                          OpenOriginalSourceButton(source: widget.source),
+                        ],
+                      ),
+                    )
+                  : !player.ready
+                  ? const LinearProgressIndicator()
+                  : null,
+              loop: PracticeLoopPanel(
+                id: 'youtube',
+                loop: player.loop,
+                ready: player.canSeek,
+                landscape: wide,
+                onSetA: player.setA,
+                onSetB: player.setB,
+                onToggle: player.toggleLoop,
+                onClear: player.clearLoop,
+                onSave: create,
+                saveKey: const Key('online_create_segment'),
               ),
-        body: SafeArea(
-          child: player == null
-              ? Center(child: OpenOriginalSourceButton(source: widget.source))
-              : LayoutBuilder(
-                  builder: (_, constraints) {
-                    final sideBySide =
-                        !_fullscreen &&
-                        constraints.maxWidth >= 620 &&
-                        constraints.maxWidth > constraints.maxHeight;
-                    final playerWidth = sideBySide
-                        ? constraints.maxWidth * .55
-                        : constraints.maxWidth;
-                    final normalHeight = (playerWidth * 9 / 16)
-                        .clamp(
-                          200.0,
-                          (constraints.maxHeight * .6).clamp(200.0, 420.0),
-                        )
-                        .toDouble();
-                    final footerHeight = (constraints.maxHeight - 200).clamp(
-                      48.0,
-                      constraints.maxWidth < 490 ? 156.0 : 104.0,
-                    );
-                    final playerHeight = _fullscreen
-                        ? math.max(0.0, constraints.maxHeight - footerHeight)
-                        : math.min(normalHeight, constraints.maxHeight);
-                    return Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Positioned(
-                          top: 0,
-                          left: 0,
-                          width: playerWidth,
-                          height: sideBySide
-                              ? constraints.maxHeight
-                              : playerHeight,
-                          child: WebViewWidget(
-                            key: const Key('youtube_web_surface'),
-                            controller: _web!,
-                          ),
-                        ),
-                        Positioned(
-                          top: sideBySide ? 0 : playerHeight,
-                          left: sideBySide ? playerWidth : 0,
-                          right: 0,
-                          bottom: 0,
-                          child: ListenableBuilder(
-                            listenable: player,
-                            builder: (_, _) => _fullscreen
-                                ? _fullscreenControls(player, segments)
-                                : ListView(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      16,
-                                      8,
-                                      16,
-                                      24,
-                                    ),
-                                    children: [_controls(player, segments)],
-                                  ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
+              segments: PracticeSegmentPanel(
+                id: 'youtube',
+                loop: player.loop,
+                duration: player.duration,
+                playing: player.isPlaying,
+                onPause: player.pause,
+                allowNew: true,
+                canActivate: player.canSeek,
+                segments: segments,
+                onSave: create,
+                onActivate: _activate,
+                onPlay: (segment) async {
+                  if (segment.end > player.duration) {
+                    _message('这个片段超出了当前视频时长');
+                    return;
+                  }
+                  await _activate(segment);
+                  if (mounted && player.ready && !player.isPlaying) {
+                    await player.playPause();
+                  }
+                },
+                onEdit: (s) => editor.edit(context, ref, s),
+                onDelete: (s) => editor.delete(context, ref, s),
+                landscape: wide,
+              ),
+            );
+          },
         ),
       ),
     );
@@ -557,86 +620,4 @@ class _YouTubePracticeState extends ConsumerState<YouTubePracticeScreen>
       ),
     ],
   );
-
-  Widget _controls(
-    YouTubePlaybackController player,
-    List<PracticeSegment> segments,
-  ) {
-    String marker(Duration? value) =>
-        value == null ? '未设置' : formatPracticeTimecode(value);
-    final loop = player.loop;
-    final range = loop.range;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (player.error case final error?) ...[
-          Text(error),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(onPressed: _load, child: const Text('重试加载')),
-          ),
-        ] else if (!player.ready)
-          const LinearProgressIndicator()
-        else ...[
-          Row(
-            children: [
-              _playPause(player),
-              Expanded(child: Text(_timeLine(player))),
-            ],
-          ),
-          _progress(player, segments),
-          _speed(player),
-          const Divider(height: 24),
-          Text('A-B 循环', style: Theme.of(context).textTheme.titleMedium),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              OutlinedButton(
-                onPressed: player.canSeek ? player.setA : null,
-                child: Text('A ${marker(loop.start)}'),
-              ),
-              OutlinedButton(
-                onPressed: player.canSeek && loop.start != null
-                    ? () {
-                        if (!player.setB()) _message('B 点必须晚于 A 点');
-                      }
-                    : null,
-                child: Text('B ${marker(loop.end)}'),
-              ),
-              IconButton(
-                tooltip: '清除循环区间',
-                icon: const Icon(Icons.delete_outline_rounded),
-                onPressed: loop.start == null ? null : player.clearLoop,
-              ),
-            ],
-          ),
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('循环播放区间'),
-            subtitle: Text('已完成 ${loop.completedLoops} 次'),
-            value: loop.enabled,
-            onChanged: range == null ? null : player.toggleLoop,
-          ),
-        ],
-        const Divider(height: 24),
-        OnlinePracticeSegments(
-          source: widget.source,
-          duration: player.duration,
-          initialValue: range == null
-              ? null
-              : PracticeSegmentEditorResult(
-                  title: '片段 ${marker(range.start)}–${marker(range.end)}',
-                  start: range.start,
-                  end: range.end,
-                  preferredSpeed: player.speed,
-                ),
-          onBeforeEdit: player.pause,
-          onActivate: player.canSeek ? _activate : null,
-        ),
-        OpenOriginalSourceButton(source: widget.source),
-      ],
-    );
-  }
 }

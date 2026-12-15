@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_wkwebview/webview_flutter_wkwebview.dart';
 
+import '../../app/practice_design/practice_design.dart';
 import '../../domain/practice_source/practice_source.dart';
 import '../../media/adapters/online_video_links.dart';
 import 'widgets/online_practice_segments.dart';
@@ -136,32 +138,36 @@ $html
 <script async src="https://www.instagram.com/embed.js"></script>
 </html>''';
 
-  Future<void> _showPracticeSegments() => showModalBottomSheet<void>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    showDragHandle: true,
-    builder: (context) => FractionallySizedBox(
-      heightFactor: .8,
-      child: SafeArea(
-        top: false,
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-          children: [
-            const Text('Instagram 预览只提供原帖控件。可手动保存 A/B 时间、推荐倍速和笔记。'),
-            const SizedBox(height: 12),
-            OnlinePracticeSegments(source: widget.source),
-            const SizedBox(height: 16),
-            OutlinedButton.icon(
-              onPressed: () => this.context.go('/create'),
-              icon: const Icon(Icons.video_library_outlined),
-              label: const Text('导入本地视频练习'),
+  Future<void> _showPracticeSegments(BuildContext host) =>
+      showModalBottomSheet<void>(
+        context: host,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (context) => FractionallySizedBox(
+          heightFactor: .8,
+          child: SafeArea(
+            top: false,
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+              children: [
+                const Text('Instagram 预览只提供原帖控件。可手动保存 A/B 时间、推荐倍速和笔记。'),
+                const SizedBox(height: 12),
+                OnlinePracticeSegments(source: widget.source),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    if (mounted) this.context.push('/create');
+                  },
+                  icon: const Icon(Icons.video_library_outlined),
+                  label: const Text('导入本地视频练习'),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
-      ),
-    ),
-  );
+      );
 
   @override
   void dispose() {
@@ -170,56 +176,105 @@ $html
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Instagram 预览')),
-    body: SafeArea(
-      child: Column(
-        children: [
-          Expanded(
-            child: _loading
-                ? const Center(child: CircularProgressIndicator())
-                : _failed || _controller == null
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const Text(
-                            '暂时无法预览此帖子，可打开原内容查看。',
-                            textAlign: TextAlign.center,
-                          ),
-                          if (WebViewPlatform.instance != null)
-                            TextButton(
-                              onPressed: _load,
-                              child: const Text('重试'),
-                            ),
-                        ],
+  Widget build(BuildContext context) => Theme(
+    data: PracticeColors.theme(context),
+    child: AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        body: PracticeBackdrop(
+          PracticeScene.playing,
+          child: SafeArea(
+            minimum: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Builder(
+              builder: (context) => Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  PracticeHeading(
+                    widget.source.title,
+                    trailing: [
+                      if (WebViewPlatform.instance != null)
+                        RoundAction(
+                          Icons.refresh_rounded,
+                          '刷新预览',
+                          _loading ? null : _load,
+                          plain: true,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(22),
+                      child: ColoredBox(
+                        color: const Color(0x88100e20),
+                        child: _loading
+                            ? const Center(child: CircularProgressIndicator())
+                            : _failed || _controller == null
+                            ? Center(
+                                child: SingleChildScrollView(
+                                  padding: const EdgeInsets.all(16),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(
+                                        Icons.ondemand_video_rounded,
+                                        size: 44,
+                                      ),
+                                      const SizedBox(height: 12),
+                                      const Text(
+                                        '暂时无法预览此帖子，可打开原内容查看。',
+                                        textAlign: TextAlign.center,
+                                      ),
+                                      if (WebViewPlatform.instance != null)
+                                        TextButton(
+                                          onPressed: _load,
+                                          child: const Text('重试'),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              )
+                            : WebViewWidget(controller: _controller!),
                       ),
                     ),
-                  )
-                : WebViewWidget(controller: _controller!),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Wrap(
-              alignment: WrapAlignment.center,
-              spacing: 8,
-              children: [
-                FilledButton.tonalIcon(
-                  key: const Key('instagram_practice_segments'),
-                  onPressed: _showPracticeSegments,
-                  icon: const Icon(Icons.bookmarks_outlined),
-                  label: const Text('练习片段'),
-                ),
-                OpenOriginalSourceButton(
-                  source: widget.source,
-                  label: '打开 Instagram',
-                ),
-              ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (MediaQuery.sizeOf(context).height >= 480) ...[
+                    Text(
+                      'Instagram 预览使用原帖控件。可手动保存时间、倍速与笔记。',
+                      style: practiceText(13, color: PracticeColors.subtle),
+                    ),
+                    const SizedBox(height: 10),
+                  ],
+                  Row(
+                    children: [
+                      Expanded(
+                        child: PracticePill(
+                          '练习片段',
+                          () => _showPracticeSegments(context),
+                          key: const Key('instagram_practice_segments'),
+                          height: 46,
+                          color: PracticeColors.lime,
+                          foreground: PracticeColors.ink,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: OpenOriginalSourceButton(
+                            source: widget.source,
+                            label: '打开 Instagram',
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-        ],
+        ),
       ),
     ),
   );

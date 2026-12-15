@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../../app/practice_design/practice_design.dart';
+import '../../../app/practice_design/practice_sheet.dart';
 import '../../../domain/practice_source/practice_source.dart';
 import '../../../media/playback/local_video_playback_controller.dart';
 import '../../../media/playback/loop_controller.dart';
@@ -21,6 +23,8 @@ import '../../audio_tools/domain/video_stem_choice.dart';
 import '../../audio_tools/domain/video_chord_playback.dart';
 import '../../audio_tools/domain/stem_mix_settings.dart';
 import '../../audio_tools/data/video_mix_preferences.dart';
+import 'chord_progression.dart';
+import 'chord_track_provider.dart';
 import 'video_analysis_timeline.dart';
 import 'video_analysis_activity.dart';
 import 'video_stem_mixer.dart';
@@ -32,6 +36,7 @@ class VideoAnalysisPanel extends ConsumerStatefulWidget {
   const VideoAnalysisPanel({
     required this.source,
     required this.path,
+    this.bindingPath,
     required this.controller,
     this.planId,
     this.enabled = true,
@@ -47,6 +52,7 @@ class VideoAnalysisPanel extends ConsumerStatefulWidget {
   });
   final PracticeSource source;
   final String path;
+  final String? bindingPath;
   final LocalVideoPlaybackController controller;
   final String? planId;
   final bool enabled;
@@ -106,6 +112,10 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
   @override
   void initState() {
     super.initState();
+    if (widget.requestedOperation != null) {
+      _operation = widget.requestedOperation!;
+      _userNavigated = true;
+    }
     _endpoint = ref.read(algorithmEndpointProvider).trim();
     if (_endpoint.trim().isEmpty) {
       _configurationFuture = _resolveConfiguration();
@@ -445,6 +455,7 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
     final controller = widget.controller;
     final source = widget.source;
     final path = widget.path;
+    final bindingPath = widget.bindingPath ?? path;
     final operation = _operation;
     final planId = widget.planId;
     final useRange = _useRange;
@@ -502,7 +513,7 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
         final binding = _binding(task);
         return binding.startMs == start &&
             binding.endMs == end &&
-            binding.matches(source.id, path, stat);
+            binding.matches(source.id, bindingPath, stat);
       } on FormatException {
         return false;
       }
@@ -643,7 +654,7 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
       }
       final binding = VideoAnalysisBinding(
         sourceId: source.id,
-        path: path,
+        path: bindingPath,
         sourceBytes: before.size,
         modifiedMs: before.modified.millisecondsSinceEpoch,
         sourceDurationMs: sourceDurationMs,
@@ -741,7 +752,7 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
   Future<void> _verify(VideoAnalysisBinding binding) async {
     if (!binding.matches(
       widget.source.id,
-      widget.path,
+      widget.bindingPath ?? widget.path,
       await File(widget.path).stat(),
     )) {
       throw const FormatException('视频文件已变化，此结果不能用于当前视频，请重新分析');
@@ -875,9 +886,7 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
       await _verify(binding);
       if (!_canLoad(token)) return;
       if (shouldDownload && controller.isPlaying) {
-        setState(
-          () => _downloadNotice = '所选音轨已下载，当前声音继续播放。需要切换时再载入。',
-        );
+        setState(() => _downloadNotice = '所选音轨已下载，当前声音继续播放。需要切换时再载入。');
         return;
       }
       setState(() {
@@ -1056,6 +1065,7 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
   }
 
   Widget _mixer([StateSetter? refreshSheet]) => VideoStemMixer(
+    quick: widget.embedded && refreshSheet == null,
     controls: _currentSelection().activeControls,
     master: widget.controller.volume,
     supportsPan: widget.controller.supportsStemPan,
@@ -1092,6 +1102,44 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
 
   Widget _stemControls(AlgorithmTaskRecord task) {
     final enabled = !_busy && widget.enabled && !widget.recordingActive;
+    if (widget.embedded) {
+      return Column(
+        key: const Key('video_stem_controls'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!widget.controller.stemsActive)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                '当前播放原声，进入分轨区间后生效',
+                style: practiceText(13, color: PracticeColors.subtle),
+              ),
+            ),
+          _mixer(),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            children: [
+              TextButton(
+                key: const Key('video_change_practice_stems'),
+                onPressed: enabled ? () => _chooseStems(task) : null,
+                child: const Text('更换音轨'),
+              ),
+              TextButton(
+                key: const Key('video_mix_original'),
+                onPressed: enabled ? _useOriginal : null,
+                child: const Text('切回原声'),
+              ),
+              TextButton.icon(
+                key: const Key('video_open_mixer'),
+                onPressed: enabled ? _openMixer : null,
+                icon: const Icon(Icons.tune_rounded, size: 17),
+                label: const Text('混音台'),
+              ),
+            ],
+          ),
+        ],
+      );
+    }
     return ExpansionTile(
       key: const Key('video_stem_controls'),
       tilePadding: EdgeInsets.zero,
@@ -1319,33 +1367,16 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
     if (!mounted || !widget.enabled || widget.recordingActive) return;
     await widget.controller.pause();
     if (!mounted) return;
-    final value = await showDialog<String>(
+    final playback = VideoChordPlayback(result, binding);
+    final value = await showPracticeSheet<int>(
       context: context,
-      builder: (_) => _AnalysisValueDialog(
-        title: '校准和弦时间',
-        label: '分析 0 秒对应的视频时间（秒）',
-        initial:
-            binding.manualChordZeroMs != null ||
-                VideoChordPlayback(result, binding).automaticAvailable
-            ? (VideoChordPlayback(result, binding).zeroMs / 1000)
-                  .toStringAsFixed(3)
-            : '',
-        description: VideoChordPlayback(result, binding).automaticAvailable
-            ? '服务已提供原音频采样映射。可在自动对齐基础上人工微调；不会改写和弦识别结果。当前视频位置：${_time(widget.controller.position.inMilliseconds)}'
-            : '此旧结果没有静音裁剪位置，需要人工校准；更新服务并重新分析后可自动对齐。当前视频位置：${_time(widget.controller.position.inMilliseconds)}',
-        validate: (text) {
-          if (!RegExp(r'^\d+(\.\d{1,3})?$').hasMatch(text)) {
-            return '请输入秒数，最多三位小数';
-          }
-          final seconds = double.tryParse(text);
-          if (seconds == null || !seconds.isFinite) return '请输入有效秒数';
-          final zero = (seconds * 1000).round();
-          if (zero < binding.startMs ||
-              zero + result.duration.inMilliseconds > binding.endMs + 20) {
-            return '校准后的和弦必须位于本次分析区间内';
-          }
-          return null;
-        },
+      title: '音画校准',
+      builder: (_) => _CalibrationForm(
+        initialMs: playback.zeroMs,
+        positionMs: widget.controller.position.inMilliseconds,
+        automatic: playback.automaticAvailable,
+        firstMs: binding.startMs,
+        lastMs: binding.endMs + 20 - result.duration.inMilliseconds,
       ),
     );
     if (value == null || !mounted) return;
@@ -1355,11 +1386,7 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
           .read(algorithmTaskRepositoryProvider)
           .updateMediaBinding(
             task.id,
-            jsonEncode(
-              binding
-                  .withChordZero((double.parse(value) * 1000).round())
-                  .toJson(),
-            ),
+            jsonEncode(binding.withChordZero(value).toJson()),
           );
     } on Object catch (e) {
       _message(e is FormatException ? e.message : '校准保存失败');
@@ -1605,29 +1632,88 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
     final showingStems = _operation == AlgorithmOperation.separation;
     final stemAction = showingStems ? _stemAction : null;
     final rememberedTask = _rememberedTask;
-    final content = <Widget>[
-      SegmentedButton<AlgorithmOperation>(
-        segments: const [
-          ButtonSegment(value: AlgorithmOperation.chords, label: Text('扒和弦')),
-          ButtonSegment(
-            value: AlgorithmOperation.separation,
-            label: Text('分轨'),
-          ),
-        ],
-        selected: {_operation},
-        onSelectionChanged: _busy
+    final wide =
+        widget.embedded &&
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final choices = widget.embedded && !showingStems
+        ? ref.watch(
+            chordTracksProvider((
+              sourceId: widget.source.id,
+              path: widget.path,
+              bindingPath: widget.bindingPath,
+            )),
+          )
+        : const <ChordTrack>[];
+    final range = widget.controller.loopController.range;
+    final chord =
+        choices.where((t) => t.task.id == _focusedTaskId).firstOrNull ??
+        (range == null
             ? null
-            : (values) => setState(() {
-                _operation = values.single;
-                _focusedTaskId = null;
-                _userNavigated = true;
-              }),
-      ),
+            : choices
+                  .where(
+                    (t) =>
+                        t.playback.binding.startMs ==
+                            range.start.inMilliseconds &&
+                        t.playback.binding.endMs == range.end.inMilliseconds,
+                  )
+                  .firstOrNull) ??
+        choices.firstOrNull;
+    final showProgression =
+        chord != null && chord.playback.result.segments.isNotEmpty;
+    final hasResult = showingStems
+        ? visibleTasks.any(
+            (t) =>
+                t.state == AlgorithmTaskState.completed && t.resultJson != null,
+          )
+        : showProgression;
+    final firstSeparation = showingStems && !hasResult && visibleTasks.isEmpty;
+    final scope = firstSeparation
+        ? _firstSeparation(range)
+        : _analysisScope(stems: showingStems, hasResult: hasResult);
+    final content = <Widget>[
+      if (widget.embedded) ...[
+        PracticeTabs(
+          labels: const ['扒和弦', '分轨'],
+          keys: const [Key('video_chord_tab'), Key('video_stems_tab')],
+          accent: true,
+          index: showingStems ? 1 : 0,
+          disabled: _busy ? const {0, 1} : const {},
+          onSelected: (index) => setState(() {
+            _operation = index == 0
+                ? AlgorithmOperation.chords
+                : AlgorithmOperation.separation;
+            _focusedTaskId = null;
+            _userNavigated = true;
+          }),
+        ),
+        SizedBox(height: wide ? 8 : 14),
+        if (!wide || !hasResult) ...[scope, const SizedBox(height: 12)],
+      ] else
+        SegmentedButton<AlgorithmOperation>(
+          segments: const [
+            ButtonSegment(value: AlgorithmOperation.chords, label: Text('扒和弦')),
+            ButtonSegment(
+              value: AlgorithmOperation.separation,
+              label: Text('分轨'),
+            ),
+          ],
+          selected: {_operation},
+          onSelectionChanged: _busy
+              ? null
+              : (values) => setState(() {
+                  _operation = values.single;
+                  _focusedTaskId = null;
+                  _userNavigated = true;
+                }),
+        ),
       Column(
         key: _downloadStatus,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (_busy) ...[Text(_stage), LinearProgressIndicator(value: _progress)],
+          if (_busy) ...[
+            Text(_stage),
+            LinearProgressIndicator(value: _progress),
+          ],
           if (_preparingAnalysis)
             TextButton.icon(
               key: const Key('video_cancel_analysis_preparation'),
@@ -1657,9 +1743,7 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
               icon: Icon(
                 stemAction.choice.localOnly ? Icons.graphic_eq : Icons.download,
               ),
-              label: Text(
-                stemAction.choice.localOnly ? '载入已下载音轨' : '继续下载所选音轨',
-              ),
+              label: Text(stemAction.choice.localOnly ? '载入已下载音轨' : '继续下载所选音轨'),
             ),
         ],
       ),
@@ -1686,26 +1770,75 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
           ),
         ],
       ],
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        title: const Text('仅分析当前 A-B 区间'),
-        value: _useRange,
-        onChanged:
-            _busy ||
-                (widget.controller.loopController.range == null && !_useRange)
-            ? null
-            : (v) => setState(() => _useRange = v),
-      ),
-      FilledButton.icon(
-        key: const Key('video_analysis_submit'),
-        onPressed: _busy || !widget.enabled || widget.recordingActive
-            ? null
-            : _submit,
-        icon: const Icon(Icons.auto_awesome),
-        label: Text(
-          _operation == AlgorithmOperation.chords ? '分析当前视频和弦' : '分离当前视频音轨',
+      if (widget.embedded) ...[
+        if (showProgression)
+          ChordProgression(
+            key: ValueKey(chord.task.id),
+            playback: chord.playback,
+            positionMs: widget.controller.position.inMilliseconds,
+            enabled: widget.enabled && !_busy && !widget.recordingActive,
+            onSeek: (ms) =>
+                unawaited(_seekVerified(chord.playback.binding, ms)),
+          ),
+        if (wide && hasResult) ...[
+          const SizedBox(height: 10),
+          PracticePill(
+            '分析范围',
+            _busy || widget.recordingActive ? null : revealScope,
+            icon: Icons.tune_rounded,
+          ),
+        ],
+        if (!firstSeparation &&
+            !hasResult &&
+            visibleTasks.isEmpty &&
+            !_busy &&
+            _serviceNotice == null)
+          PracticeSurface(
+            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 18),
+            color: const Color(0xa317142e),
+            child: Column(
+              children: [
+                Icon(
+                  Icons.graphic_eq_rounded,
+                  size: 30,
+                  color: PracticeColors.lime,
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '跟着和弦练习',
+                  style: practiceText(16, weight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  '分析完成后，点按和弦可跳到对应时间，播放时会自动跟随。',
+                  textAlign: TextAlign.center,
+                  style: practiceText(13, color: PracticeColors.subtle),
+                ),
+              ],
+            ),
+          ),
+      ] else ...[
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: const Text('仅分析当前 A-B 区间'),
+          value: _useRange,
+          onChanged:
+              _busy ||
+                  (widget.controller.loopController.range == null && !_useRange)
+              ? null
+              : (v) => setState(() => _useRange = v),
         ),
-      ),
+        FilledButton.icon(
+          key: const Key('video_analysis_submit'),
+          onPressed: _busy || !widget.enabled || widget.recordingActive
+              ? null
+              : _submit,
+          icon: const Icon(Icons.auto_awesome),
+          label: Text(
+            _operation == AlgorithmOperation.chords ? '分析当前视频和弦' : '分离当前视频音轨',
+          ),
+        ),
+      ],
       if (_serviceNotice != null)
         Column(
           key: _serviceStatus,
@@ -1718,6 +1851,14 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
               child: const Text('重试连接'),
             ),
           ],
+        ),
+      if (widget.embedded && visibleTasks.isNotEmpty)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 17, 0, 8),
+          child: Text(
+            showingStems ? '分轨记录与导出' : '波形与时间校准',
+            style: practiceText(16, weight: FontWeight.w700),
+          ),
         ),
       tasks.when(
         loading: () => const Text('正在读取本视频分析…'),
@@ -1749,6 +1890,244 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
     );
   }
 
+  Widget _analysisScope({required bool stems, required bool hasResult}) {
+    final range = widget.controller.loopController.range;
+    final canChange =
+        !_busy &&
+        !_confirming &&
+        !widget.recordingActive &&
+        (range != null || _useRange);
+    final time = _useRange && range != null
+        ? songRange(range.start, range.end)
+        : _useRange
+        ? '请先设定 A 和 B'
+        : '完整视频 · ${songTime(widget.controller.duration)}';
+    final text = stems
+        ? (hasResult ? '重新分轨' : '开始分轨')
+        : (hasResult ? '重新分析和弦' : '开始扒和弦');
+    final submit = FilledButton(
+      key: const Key('video_analysis_submit'),
+      style: FilledButton.styleFrom(
+        foregroundColor: PracticeColors.paper,
+        backgroundColor: hasResult
+            ? PracticeColors.glass
+            : PracticeColors.violet,
+        side: const BorderSide(color: PracticeColors.outline),
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        minimumSize: const Size(82, 38),
+      ),
+      onPressed: _busy || !widget.enabled || widget.recordingActive
+          ? null
+          : _submit,
+      child: FittedBox(fit: BoxFit.scaleDown, child: Text(text)),
+    );
+    return PracticeSurface(
+      color: const Color(0x9c17142e),
+      padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+      child: LayoutBuilder(
+        builder: (context, box) {
+          final narrow =
+              box.maxWidth < 284 ||
+              MediaQuery.textScalerOf(context).scale(14) > 19;
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '仅分析 A–B',
+                          style: practiceText(15, weight: FontWeight.w700),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          time,
+                          style: practiceText(12, color: PracticeColors.subtle),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Tooltip(
+                    message: range == null ? '在循环工具中设置 A、B 点' : '只上传选定区间的音频',
+                    child: Switch(
+                      key: const Key('video_analysis_range'),
+                      value: _useRange,
+                      onChanged: canChange
+                          ? (v) => setState(() => _useRange = v)
+                          : null,
+                    ),
+                  ),
+                  if (!narrow) ...[const SizedBox(width: 7), submit],
+                ],
+              ),
+              if (narrow) submit,
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _firstSeparation(LoopRange? range) {
+    final blocked =
+        _busy || _confirming || !widget.enabled || widget.recordingActive;
+    final wide = MediaQuery.orientationOf(context) == Orientation.landscape;
+    final selected = _useRange && range != null;
+    final selectedLabel = selected
+        ? songRange(range.start, range.end)
+        : range == null
+        ? '整首 · ${songTime(widget.controller.duration)}，可在循环中设定 A、B 点'
+        : '整首 · ${songTime(widget.controller.duration)}';
+    return PracticeSurface(
+      padding: EdgeInsets.all(wide ? 12 : 20),
+      color: const Color(0xbe19152e),
+      radius: 30,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!wide) ...[
+            Text('分离音轨', style: practiceText(20, weight: FontWeight.w700)),
+            const SizedBox(height: 16),
+          ],
+          Row(
+            children: [
+              Text('范围', style: practiceText(16, weight: FontWeight.w600)),
+              const SizedBox(width: 18),
+              Expanded(
+                child: PracticeTabs(
+                  labels: const ['整首', 'A–B'],
+                  keys: const [
+                    Key('video_analysis_whole'),
+                    Key('video_analysis_range'),
+                  ],
+                  index: selected ? 1 : 0,
+                  disabled: blocked
+                      ? const {0, 1}
+                      : range == null
+                      ? const {1}
+                      : const {},
+                  onSelected: (i) => setState(() => _useRange = i == 1),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            selectedLabel,
+            style: practiceText(13, color: PracticeColors.subtle),
+          ),
+          if (!wide) const Divider(height: 32) else const SizedBox(height: 8),
+          PracticePill(
+            '开始分轨',
+            blocked
+                ? null
+                : () {
+                    // A cleared loop must not silently turn a partial upload into a full one.
+                    if (_useRange && !selected) {
+                      setState(() => _useRange = false);
+                      _message('A–B 区间已清除，请确认范围后再开始');
+                      return;
+                    }
+                    _submit();
+                  },
+            key: const Key('video_analysis_submit'),
+            height: wide ? 42 : 52,
+            fontSize: 16,
+            color: const Color(0xe624292b),
+            arrow: true,
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Scope is an independent draft. Dismissing never scrolls the mixer or uploads.
+  Future<void> revealScope() async {
+    if (_busy || _confirming || widget.recordingActive || !widget.enabled) {
+      return;
+    }
+    final operation = _operation;
+    final source = widget.source.id;
+    final path = widget.path;
+    final range = widget.controller.loopController.range;
+    final duration = widget.controller.duration;
+    final stems = operation == AlgorithmOperation.separation;
+    final hasResult = _tasks.any(
+      (t) =>
+          t.operation == operation &&
+          t.state == AlgorithmTaskState.completed &&
+          t.resultJson != null,
+    );
+    var onlyRange = _useRange && range != null;
+    final approve = await showPracticeSheet<bool>(
+      context: context,
+      maxWidth: 352,
+      title: '分析范围',
+      builder: (sheet) => StatefulBuilder(
+        builder: (sheet, update) => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '仅分析 A–B',
+                    style: practiceText(16, weight: FontWeight.w600),
+                  ),
+                ),
+                Switch(
+                  key: const Key('practice_scope_range'),
+                  value: onlyRange,
+                  onChanged: range == null
+                      ? null
+                      : (v) => update(() => onlyRange = v),
+                ),
+              ],
+            ),
+            Text(
+              onlyRange && range != null
+                  ? songRange(range.start, range.end)
+                  : range == null
+                  ? '整首 · ${songTime(duration)}，请先在循环中设置 A、B 点'
+                  : '整首 · ${songTime(duration)}',
+              style: practiceText(14, color: PracticeColors.subtle),
+            ),
+            const Divider(height: 36),
+            PracticePill(
+              stems
+                  ? (hasResult ? '重新分轨' : '开始分轨')
+                  : (hasResult ? '重新分析和弦' : '开始扒和弦'),
+              () => Navigator.pop(sheet, onlyRange),
+              key: const Key('practice_scope_submit'),
+              height: 44,
+              fontSize: 16,
+            ),
+          ],
+        ),
+      ),
+    );
+    if (approve == null ||
+        !mounted ||
+        operation != _operation ||
+        source != widget.source.id ||
+        path != widget.path) {
+      return;
+    }
+    final live = widget.controller.loopController.range;
+    if (approve &&
+        (live == null ||
+            live.start != range?.start ||
+            live.end != range?.end)) {
+      _message('练习区间已改变，请重新确认分析范围');
+      return;
+    }
+    setState(() => _useRange = approve);
+    await _submit();
+  }
+
   Widget _taskCard(AlgorithmTaskRecord task) {
     try {
       final binding = _binding(task);
@@ -1765,7 +2144,7 @@ class VideoAnalysisPanelState extends ConsumerState<VideoAnalysisPanel>
           !DateTime.now().toUtc().isBefore(separation.expiresAt);
       if (!binding.matches(
         widget.source.id,
-        widget.path,
+        widget.bindingPath ?? widget.path,
         File(widget.path).statSync(),
       )) {
         return const Text('视频文件版本已变化，请重新分析；旧结果不会应用到新视频。');
@@ -1934,6 +2313,121 @@ String _errorMessage(Object error, String fallback) {
     return error.message!;
   }
   return fallback;
+}
+
+class _CalibrationForm extends StatefulWidget {
+  const _CalibrationForm({
+    required this.initialMs,
+    required this.positionMs,
+    required this.firstMs,
+    required this.lastMs,
+    required this.automatic,
+  });
+
+  final int initialMs, positionMs, firstMs, lastMs;
+  final bool automatic;
+  @override
+  State<_CalibrationForm> createState() => _CalibrationFormState();
+}
+
+class _CalibrationFormState extends State<_CalibrationForm> {
+  late final _controller = TextEditingController(
+    text: (widget.initialMs / 1000).toStringAsFixed(3),
+  );
+  final _form = GlobalKey<FormState>();
+
+  void _confirm() {
+    if (_form.currentState!.validate()) {
+      final ms = (double.parse(_controller.text.trim()) * 1000).round();
+      Navigator.pop(context, ms);
+    }
+  }
+
+  String? _validate(String? input) {
+    final text = input?.trim() ?? '';
+    if (!RegExp(r'^\d+(\.\d{1,3})?$').hasMatch(text)) return '请输入秒数，最多三位小数';
+    final seconds = double.tryParse(text);
+    if (seconds == null || !seconds.isFinite) return '请输入有效秒数';
+    if (widget.lastMs < widget.firstMs) return '此次识别结果超出分析区间，请重新分析';
+    if (seconds > widget.lastMs / 1000 ||
+        (seconds * 1000).round() < widget.firstMs) {
+      return '可选范围 ${(widget.firstMs / 1000).toStringAsFixed(3)} – ${(widget.lastMs / 1000).toStringAsFixed(3)} 秒';
+    }
+    return null;
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Form(
+    key: _form,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text('分析起点对应的视频位置', style: practiceText(16, weight: FontWeight.w600)),
+        const SizedBox(height: 12),
+        TextFormField(
+          key: const Key('chord_alignment_seconds'),
+          controller: _controller,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          textInputAction: TextInputAction.done,
+          autovalidateMode: AutovalidateMode.onUserInteraction,
+          validator: _validate,
+          onFieldSubmitted: (_) => _confirm(),
+          decoration: InputDecoration(
+            filled: true,
+            fillColor: const Color(0xbd191922),
+            suffixText: '秒',
+            errorMaxLines: 3,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: 14,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(26),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          '当前视频位置  ${_time(widget.positionMs)}',
+          style: practiceText(13, color: PracticeColors.pale),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          widget.automatic ? '基于自动对齐微调，识别结果不变。' : '旧结果缺少静音裁剪信息，请先确认起点。',
+          style: practiceText(12, color: PracticeColors.subtle),
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: PracticePill(
+                '取消',
+                () => Navigator.pop(context),
+                height: 42,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: PracticePill(
+                '确认',
+                _confirm,
+                arrow: true,
+                color: const Color(0xff202726),
+                height: 42,
+              ),
+            ),
+          ],
+        ),
+      ],
+    ),
+  );
 }
 
 class _AnalysisValueDialog extends StatefulWidget {

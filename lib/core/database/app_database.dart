@@ -36,6 +36,36 @@ class PracticeSources extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Device-local organization. A song can be in several collections.
+/// Removing a collection must never remove the underlying practice sources.
+class SongCollections extends Table {
+  TextColumn get id => text()();
+  TextColumn get name => text().withLength(min: 1, max: 48).unique()();
+  DateTimeColumn get createdAt => dateTime()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+class SongCollectionItems extends Table {
+  TextColumn get collectionId =>
+      text().references(SongCollections, #id, onDelete: KeyAction.cascade)();
+  TextColumn get sourceId =>
+      text().references(PracticeSources, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {collectionId, sourceId};
+}
+
+/// Archiving only hides a song in the library. Keep its memberships intact.
+class ArchivedSongs extends Table {
+  TextColumn get sourceId =>
+      text().references(PracticeSources, #id, onDelete: KeyAction.cascade)();
+
+  @override
+  Set<Column<Object>> get primaryKey => {sourceId};
+}
+
 class PracticeSegments extends Table {
   TextColumn get id => text()();
 
@@ -241,6 +271,9 @@ class AlgorithmTasks extends Table {
     PracticeRecordings,
     SyncOutboxEntries,
     AlgorithmTasks,
+    SongCollections,
+    SongCollectionItems,
+    ArchivedSongs,
   ],
 )
 class AppDatabase extends _$AppDatabase {
@@ -248,12 +281,17 @@ class AppDatabase extends _$AppDatabase {
     : super(executor ?? driftDatabase(name: 'guitar_pal'));
 
   @override
-  int get schemaVersion => 14;
+  int get schemaVersion => 15;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
     onCreate: (migrator) => migrator.createAll(),
     onUpgrade: (migrator, from, to) async {
+      if (from < 15) {
+        await migrator.createTable(songCollections);
+        await migrator.createTable(songCollectionItems);
+        await migrator.createTable(archivedSongs);
+      }
       if (from < 2) {
         await migrator.createTable(practiceSegments);
       } else if (from < 3) {
