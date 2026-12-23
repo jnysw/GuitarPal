@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><title>MelPal · 主导航对照</title>
+<style>
+:root{color-scheme:dark;--bg:#171820;--ink:#f7f7fc;--sub:#b3b5c6;--line:#33353f;--lime:#95fa72;--quiet:#85889e;font-family: -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft Yahei",sans-serif;background:#111218;color:var(--ink);font-size:15px;line-height:1.55}
+*{box-sizing:border-box}body{margin:0}button,a{font:inherit}button{cursor:pointer;border:0;color:inherit;background:none;padding:0}a{color:inherit;text-underline-offset:4px;text-decoration-color:#676979}a:hover{color:var(--lime)}button:focus-visible, a:focus-visible{outline:2px solid var(--lime);outline-offset:3px}button:active{opacity:.86}
+main,header,footer{width:min(1264px,94vw);margin:auto}header,footer,.toolbar,.heading,.pair,.options,.closeBar{display:flex;align-items:center;justify-content:space-between;gap:18px}
+header{height:68px;border-bottom:1px solid var(--line);font-size:13px;color:var(--sub)}.brand{display:flex;align-items:center;gap:14px}.brand b{letter-spacing:-.045em;font-size:20px;color:var(--ink)}.brand span{border-left:1px solid var(--line);padding-left:15px}header nav{display:flex;gap:24px;align-items:center}
+h1,h2,h3,p,figure,dl,dd{margin:0}h1{font-weight:680;letter-spacing:-.045em;font-size:clamp(30px,3.1vw,42px);line-height:1.24}h2{font-size:20px;letter-spacing:-.015em;font-weight:600}h3{font-size:16px;font-weight:550}.heading{padding:34px 0;gap:24px}p,figcaption,dt,footer{color:var(--sub);font-size:13px}p{margin-top:7px}.heading p{font-size:14px}dl{display:flex;gap:clamp(24px,3vw,54px)}dt{margin-bottom:4px}dd{font-size:20px;font-weight:530;font-variant-numeric:tabular-nums}dd small{font-size:13px;color:var(--sub);font-weight:400}
+.toolbar{margin:0 0 14px;flex-wrap:wrap}.options{border:1px solid #3b3c4d;border-radius:30px;gap:0;padding:3px}.options button{color:#c4c5d2;padding:6px 16px;font-size:13px;font-weight:500;border-radius:22px}.options [aria-pressed=true]{background:#eeeef6;color:#1b1d28}.options [aria-pressed=false]:hover{color:var(--lime)}
+#samples{background:var(--bg);border-radius:20px;padding:8px 20px 7px;border:1px solid #292a36}.cells{display:grid;grid-template-columns:124px repeat(3,minmax(0,1fr));align-items:center;justify-items:center}.cells>*{min-width:0}.cells+.cells{border-top:1px solid #2b2d37}.index{justify-self:start;margin-left:6px}.index span{display:block;font:12px/1.5 ui-monospace,monospace;color:var(--quiet);margin-bottom:3px}.index h3{white-space:nowrap}.column-head{font-size:13px;height:40px;color:var(--sub)}.column-head div:nth-child(3){color:var(--lime)}
+.cut{display:block;position:relative;width:100%;overflow:hidden;isolation:isolate}.cut img{position:absolute;display:block;max-width:none;height:auto;pointer-events:none;user-select:none}.preview{display:block;width:100%;max-width:360px;cursor:zoom-in;text-align:center;padding:3px 0}.preview:hover .cut{outline:1px solid #4f526688;border-radius:14px}.preview span.mobile{display:none}.meta{display:flex;gap:16px;justify-content:space-between;flex-wrap:wrap;padding:10px 2px 0;color:var(--sub);font-size:13px}.meta p{margin:0}.meta b{font-variant-numeric:tabular-nums;color:var(--ink);font-weight:500}
+section+section{border-top:1px solid var(--line);padding-top:26px;margin-top:32px}.real{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;padding-top:4px}.real a{display:block;border-radius:15px;overflow:hidden;cursor:zoom-in}.real a:hover{outline:1px solid #595b70}figcaption{text-align:center;margin:10px 0 0}.real figure{min-width:0}.checks{display:grid;grid-template-columns:1fr 1fr 1fr;gap:32px;margin-top:18px}.checks article{border-left:2px solid #515268;padding-left:14px}.checks p{font-size:14px;max-width:35em}footer{margin-top:36px;padding:17px 0 33px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}.visually-hidden{position:absolute;left:-10000px}
+dialog{color:var(--ink);background:var(--bg);padding:20px 24px;border:1px solid #404253;border-radius:20px;width:min(790px,96vw);max-height:94dvh}dialog::backdrop{background:#05050bdb;backdrop-filter:blur(6px)}.closeBar{padding-bottom:12px;border-bottom:1px solid var(--line)}.closeBar button{color:var(--sub);font-size:14px;padding:5px 9px}.closeBar button:hover{color:var(--lime)}#big .cut{max-width:720px;margin:auto}#big figcaption{text-align:left;margin:0;color:var(--sub)}#big figure{margin-top:10px}dialog .pair{justify-content:center;gap:24px}dialog .pair button{padding:6px 12px}
+@media (max-width:990px){.cells{grid-template-columns:90px repeat(3,minmax(0,1fr))}#samples{padding-inline:8px}.heading{flex-wrap:wrap}.index h3{font-size:14px}.real{gap:10px}.checks{gap:16px}dl{gap:24px}}
+@media (max-width:780px){main,header,footer{width:92vw}header{height:60px}.brand span{display:none}header nav{gap:16px}.heading{padding:24px 0 26px;gap:17px}.heading p{font-size:13px}dl{width:100%;display:grid;grid-template-columns:auto auto auto auto;gap:6px;justify-content:space-between}dd{font-size:16px}dt{font-size:12px}.toolbar{gap:10px}.options button{padding:7px 12px;font-size:13px}.cells{display:flex;flex-direction:column;align-items:center;padding:10px 0 12px}.column-head{display:none}.index{display:flex;align-items:center;gap:10px;margin:0 0 5px;align-self:stretch}.index span{margin:0}.index h3{font-size:15px}.preview span.mobile{display:block;margin:0 auto -5px;font-size:12px;text-align:center;color:var(--sub)}.preview:nth-child(3) span.mobile{color:var(--lime)}.preview{padding:0}#samples{padding:6px 13px}.real,.checks{grid-template-columns:1fr;gap:20px}.real figure{width:100%;max-width:460px;margin:auto}.meta{gap:6px;font-size:12px}.meta p{font-size:12px}footer{display:block;font-size:12px}footer span{display:block;margin:4px 0}.column-head+.cells{border:0}dialog{padding:14px 12px}.closeBar h2{font-size:18px}.real figcaption{margin-top:7px}h2{font-size:18px}}
+@media (max-width:400px){dd{font-size:15px}dd small{font-size:11px}.options button{padding:6px 10px}.brand b{font-size:18px}.heading{gap:15px}h1{font-size:28px}#samples{padding-inline:8px}}
+</style>
+</head>
+<body>
+<header><div class="brand"><b>MelPal</b><span>高保真 &nbsp; / &nbsp; H02</span></div><nav><a href="images/fig-spec.png" target="_blank" rel="noopener">查看规范原图</a><a href="../#history">审查记录</a></nav></header>
+<main>
+<div class="heading">
+<div><h1>主导航对照</h1><p>按高保真稿逐项检查四种状态。点击导航可放大对照。</p></div>
+<dl><div><dt>导航尺寸</dt><dd>324 × 64 <small>pt</small></dd></div><div><dt>距底</dt><dd>30 <small>pt</small></dd></div><div><dt>两侧热区</dt><dd>44 × 48 <small>pt</small></dd></div><div><dt>添加按钮</dt><dd>56 <small>pt</small></dd></div></dl>
+</div>
+<section aria-label="四种状态">
+<div class="toolbar"><h2>组件与状态</h2><div class="options" id="mode" role="group" aria-label="对照方式"><button data-choice="old" aria-pressed="true">iPhone 修改前后</button><button data-choice="android" aria-pressed="false">iPhone 与安卓</button></div></div>
+<div id="samples"></div>
+<div class="meta"><p id="scores"></p><p>按 324 × 64 个逻辑点对齐，计算 RGB 通道平均绝对差。范围 0–255，越小越接近。</p></div>
+</section>
+<section aria-label="主页面">
+<div class="toolbar"><div><h2>放回页面看</h2><p>点击看完整页面。测试数据与设计稿不同，本轮只核对主导航。</p></div>
+<div class="options" id="scene" role="group" aria-label="选择页面"><button data-choice="library" aria-pressed="true">练习</button><button data-choice="plans" aria-pressed="false">计划</button><button data-choice="profile" aria-pressed="false">个人中心</button></div></div>
+<div id="screens" class="real"></div>
+</section>
+<section>
+<h2>交互检查</h2>
+<div class="checks"><article><h3>切换与取消</h3><p>星光、绿光和文字高亮跟随同一个入口。手指滑开或取消后，恢复当前页的状态。</p></article>
+<article><h3>按住加号</h3><p>加号变紫，两侧高亮暂时消失。松手进入新建页，返回时加号恢复深灰色。</p></article>
+<article><h3>显示范围</h3><p>个人中心和今日练习两侧均不选中。进入新建或曲目详情后隐藏主导航，返回主页面后恢复。</p></article></div>
+</section>
+</main>
+<footer><span>MelPal &nbsp; 1.0.0 (6) &nbsp; · &nbsp; 2026.12.23</span><span>402 × 874 &nbsp; · &nbsp; iPhone 17 与 Pixel 9a 模拟器 &nbsp; · &nbsp; 系统字体的笔画会有细微差异</span></footer>
+<dialog id="zoom" aria-labelledby="zoom-title"><div class="closeBar"><h2 id="zoom-title"></h2><button id="close">关闭 ✕</button></div><div id="big"></div><div class="pair"><button id="prev">← 上一项</button><button id="next">下一项 →</button></div></dialog>
+<script>
+const $=selector=>document.querySelector(selector);
+const metrics={"old": {"rows": [3.46, 6.58, 10.47, 10.4], "average": 7.73}, "ios": {"rows": [1.05, 1.04, 1.04, 1.05], "average": 1.04}, "android": {"rows": [1.34, 1.29, 1.31, 1.36], "average": 1.32}};
+const captions={fig:'Figma 原稿',old:'iPhone · 修改前',ios:'iPhone · 新版',android:'安卓 · 新版'};
+const states=['计划选中','练习选中','添加按下','两侧未选中'];
+let mode='old', scene='library', index=0;
+function cut(source,width,frameWidth,frameHeight,x,y,alt){
+  const ratio=frameWidth+'/'+frameHeight;
+  return '<span class="cut" style="aspect-ratio:'+ratio+'"><img src="images/'+source+'.png" alt="'+alt+'" draggable="false" style="width:'+(100*width/frameWidth)+'%;left:'+(-100*x/frameWidth)+'%;top:'+(-100*y/frameHeight)+'%"></span>'
+}
+function sample(id,i){
+  const isFig=id==='fig';
+  return cut(isFig?'fig-spec':id+'-board',isFig?1060:402,360,104,isFig?638:21,(isFig?210:130)+106*i,captions[id]+'的'+states[i]+'状态');
+}
+function render(){
+  const ids=['fig','ios',mode];
+  $('#samples').innerHTML='<div class="cells column-head"><div class="index">交互状态</div>'+ids.map(id=>'<div>'+captions[id]+'</div>').join('')+'</div>'+
+   states.map((s,i)=>'<div class="cells"><div class="index"><span>0'+(i+1)+'</span><h3>'+s+'</h3></div>'+ids.map(id=>'<button class="preview" data-index="'+i+'" aria-label="放大'+s+'，'+captions[id]+'"><span class="mobile">'+captions[id]+'</span>'+sample(id,i)+'</button>').join('')+'</div>').join('');
+  $('#scores').innerHTML='与原稿的平均色差 &nbsp; <b>新版 iPhone '+metrics.ios.average.toFixed(2)+'</b> &nbsp; / &nbsp; '+(mode==='old'?'旧版 iPhone ':'新版安卓 ')+metrics[mode].average.toFixed(2);
+  $('#screens').innerHTML=ids.map(id=>'<figure><a href="images/'+id+'-'+scene+'.png" target="_blank" rel="noopener">'+cut(id+'-'+scene,402,402,134,0,740,captions[id]+'的页面底部')+'</a><figcaption>'+captions[id]+'</figcaption></figure>').join('');
+}
+function choose(node,fn){ $(node).addEventListener('click',ev=>{const target=ev.target.closest('button');if(!target)return;$(node).querySelectorAll('button').forEach(btn=>btn.setAttribute('aria-pressed',String(btn===target)));fn(target.dataset.choice);render()}) }
+choose('#mode',v=>mode=v);choose('#scene',v=>scene=v);
+function large(i){index=(i+4)%4;$('#zoom-title').textContent=states[index];$('#big').innerHTML=['fig','ios',mode].map(id=>'<figure><figcaption>'+captions[id]+'</figcaption>'+sample(id,index)+'</figure>').join('')}
+$('#samples').addEventListener('click', ev=>{const btn=ev.target.closest('[data-index]');if(!btn)return;large(+btn.dataset.index);$('#zoom').showModal()});
+$('#close').onclick=()=>$('#zoom').close();$('#prev').onclick=()=>large(index-1);$('#next').onclick=()=>large(index+1);
+$('#zoom').addEventListener('keydown',ev=>{if(ev.key==='ArrowRight')large(index+1);if(ev.key==='ArrowLeft')large(index-1)});
+$('#zoom').addEventListener('click',ev=>{if(ev.target===$('#zoom')){const b=ev.target.getBoundingClientRect();if(ev.clientX<b.left||ev.clientX>b.right||ev.clientY<b.top||ev.clientY>b.bottom)ev.target.close()}});
+render();
+</script>
+</body></html>
