@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#101014">
+<title>演奏与竖屏练习 · MelPal</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f8f7fc;--muted:#bab8c8;--quiet:#a5a3b7;--lime:#a1f888;--line:#ffffff22;--lav:#b9a9ff}
+body{margin:0;min-height:100svh;font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased;color:var(--ink);background:radial-gradient(ellipse 50% 62% at 78% 29%,#32295d96,transparent),#101014}
+button,a{font:inherit;color:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+button{border:0;cursor:pointer;background:none;padding:0}
+button:focus-visible,a:focus-visible{outline:3px solid var(--lime);outline-offset:3px}
+a{text-decoration:none}a:hover{color:var(--lime)}
+svg{display:block;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;fill:none;flex-shrink:0}
+h1,h2,p,figure{margin:0}
+.wrap{max-width:1420px;margin:auto;padding-inline:clamp(26px,5vw,84px)}
+header{height:82px;display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:1px solid var(--line)}
+.brand,.brand a,.docs,.docs a,.pager,.round,.brandmark,.device button{display:flex;align-items:center;gap:10px}
+.brand{gap:18px}
+.brand a{font-size:23px;letter-spacing:-.025em;font-weight:720}
+.brandmark{color:var(--lime);width:30px}
+.brand span,.docs{color:var(--muted);font-size:14px}
+.brand .date{padding-left:18px;border-left:1px solid #ffffff32;font-variant-numeric:tabular-nums}
+.docs{gap:26px}
+.docs .md{border:1px solid #ffffff3d;color:var(--ink);padding:9px 16px;border-radius:40px;gap:7px;font-size:14px}
+.docs .md:hover{background:#ffffff12}
+.topics{display:flex;align-items:center;gap:clamp(20px,3vw,54px);height:75px;white-space:nowrap;overflow-x:auto;scrollbar-width:none}
+.topics a{height:54px;color:var(--muted);position:relative;display:flex;align-items:center;gap:8px;font-weight:550}
+.topics small,.counter, .count{font:500 12px/1 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.035em}
+.topics small{color:#9f9bb5}
+.topics a[aria-current],.topics a[aria-current] small,.topics a:hover{color:var(--lime)}
+.topics a[aria-current]:after{content:"";height:2px;inset:auto 0 5px;position:absolute;background:var(--lime);border-radius:2px}
+main{display:grid;grid-template-columns:minmax(300px, .85fr) minmax(400px,1.35fr);gap:clamp(28px,5vw,96px);align-items:center;padding-block:clamp(16px,3vh,44px) 34px;min-height:calc(100svh - 199px)}
+.explain{max-width:510px}
+.counter{color:var(--lav);font-size:13px;margin-bottom:17px}
+h1{font-size:clamp(31px,3.02vw,51px);line-height:1.22;letter-spacing:-.035em;text-wrap:balance}
+#brief{color:var(--muted);font-size:clamp(15px,1.25vw,18px);line-height:1.85;margin:17px 0 24px}
+.steps{border-top:1px solid var(--line)}
+.steps a{display:block;border-bottom:1px solid var(--line);padding:13px 0}
+.stepTitle{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:17px;color:#dedce8;font-weight:550}
+.steps a[aria-current] .stepTitle,.steps a:hover .stepTitle{color:var(--lime)}
+.steps a[aria-current] svg{transform:rotate(90deg)}
+.steps a span:last-of-type{line-height:1.65;font-size:14px;color:var(--muted);margin:6px 18px 3px 0}
+.steps a:not([aria-current]) span:last-of-type{display:none}
+.steps a[aria-current] span:last-of-type{display:block}
+.stage{min-width:0;position:relative}
+.devices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(18px,2.45vw,48px);width:fit-content;max-width:100%;margin:auto;align-items:end}
+figure{display:flex;align-items:center;flex-direction:column;gap:13px;min-width:0}
+.shot{max-width:100%;width:auto;position:relative;display:flex;align-items:flex-end;cursor:zoom-in}
+.shot img{border-radius:clamp(22px,2.3vw,41px);display:block;max-width:100%;height:auto;width:auto;max-height:clamp(482px,calc(100svh - 295px),798px);box-shadow:0 0 0 1px #ffffff40,0 14px 42px #03020c80}
+.shot:hover img{box-shadow:0 0 0 2px var(--lime),0 14px 42px #03020c80}
+.shot .expand{position:absolute;bottom:12px;right:10px;border-radius:50%;background:#11111bd9;padding:9px;opacity:0}
+.shot:hover .expand,.shot:focus-visible .expand{opacity:1}
+figcaption{color:#d4d2e4;font-size:14px}
+.device,#onMobile{display:none}
+.pager{margin-top:24px;justify-content:space-between;color:var(--quiet);gap:14px}
+.round{border-radius:50%;border:1px solid #ffffff3d;width:43px;height:43px;justify-content:center;color:var(--ink);flex-shrink:0}
+.round:hover{color:var(--lime);border-color:var(--lime)}
+.prev svg{transform:rotate(180deg)}
+.count{color:#e6e3f4;font-size:13px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.track{height:2px;border-radius:2px;background:#ffffff27;flex:1;min-width:20px}
+#bar{display:block;height:100%;background:var(--lime);width:5%;border-radius:2px}
+footer{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:1px solid var(--line);padding:16px 0 23px;color:var(--quiet);font-size:13px}
+footer a{white-space:nowrap}
+dialog{margin:auto;border:0;background:#0b0b10;color:var(--ink);width:100vw;height:100dvh;max-height:none;max-width:none;padding:0}
+dialog::backdrop{background:#07070aeb}
+dialog[open]{display:grid;grid-template-rows:auto minmax(0,1fr)}
+.dialogbar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px max(14px,3vw);padding-top:max(12px,env(safe-area-inset-top));background:#18181f}
+.dialogbar h2{font-size:16px;font-weight:550}
+.dialogbar .actions{display:flex;align-items:center;gap:12px}
+#close{display:grid;place-items:center}
+#scale{color:var(--lime);padding:7px 10px;font-size:14px;white-space:nowrap}
+#zoomArea{overflow:auto;text-align:center;min-height:0;overscroll-behavior:contain}
+#zoomArea img{display:block;margin:auto;max-width:100%;height:100%;object-fit:contain;cursor:zoom-in}
+#zoomArea.large img{cursor:zoom-out;width:max(100%,min(1050px,110svh));height:auto;max-width:none}
+@media(min-width:981px) and (max-height:820px){header{height:66px}.topics{height:62px}main{min-height:calc(100svh - 185px);padding:10px 0 20px}.shot img{max-height:clamp(460px,calc(100svh - 227px),650px)}.steps a{padding-block:10px}.pager{margin-top:17px}#brief{margin:14px 0 19px}.counter{margin-bottom:12px}h1{font-size:clamp(30px,2.85vw,41px)}}
+@media(max-width:980px){
+ .wrap{padding-inline:4vw}
+ .brand .date{display:none}
+ main{grid-template-columns:1fr;gap:24px;max-width:710px;margin:auto;padding:22px 0 30px;min-height:0}
+ .explain{max-width:none}.counter{margin-bottom:11px}
+ .steps{border:0;display:flex;column-gap:8px;row-gap:8px;flex-wrap:wrap}
+ .steps a{display:flex;justify-content:center;align-items:center;padding:9px 15px;border-radius:30px;border:1px solid #ffffff27;min-height:42px}
+ .steps a[aria-current]{background:var(--lime);border-color:transparent}
+ .steps a[aria-current] .stepTitle{color:#101222}
+ .stepTitle{font-size:14px}
+ .stepTitle svg,.steps a span:last-of-type,.steps a[aria-current] span:last-of-type{display:none}
+ #onMobile{display:block;font-size:15px;color:#e3e0f2;line-height:1.65;margin-top:16px}
+ .shot img{border-radius:30px;max-height:74svh}
+ #brief{margin:12px 0 16px}
+ .pager{margin-top:18px}
+ .topics{height:66px;border-bottom:1px solid var(--line);gap:26px}
+}
+@media(max-width:650px){
+ body{background:radial-gradient(ellipse 86% 39% at 98% 25%,#2d275696,transparent),#101014}
+ .wrap{padding-inline:5vw}
+ header{height:56px;gap:9px}.brand{gap:8px}.brand a{font-size:20px;gap:6px}.brandmark{width:25px}
+ .docs{gap:13px;font-size:13px}.docs .md{padding:8px 12px;font-size:13px}.docs .md svg{width:15px}
+ .topics{gap:0;justify-content:space-between;height:48px}.topics a{font-size:clamp(12.5px,3.3vw,15px);height:44px}
+ .topics small,.counter{display:none}
+ main{padding-top:16px;gap:13px}.explain{display:contents}h1{font-size:clamp(25px,6vw,33px)}
+ #brief,#onMobile{font-size:14px;line-height:1.6;margin:0;text-wrap:pretty}
+ #brief{order:2}
+ .pager{order:1;margin:4px 0}
+ #onMobile{min-height:3.2em}
+ .steps:has(>a:nth-child(4)){display:grid;grid-template-columns:repeat(2,1fr)}
+ .steps:not(:has(>a:nth-child(4))) a{flex:1 1 auto}
+ .steps{gap:7px}.steps a{padding:7px 12px;min-height:39px}.stepTitle{font-size:13px}
+ .device{display:flex;justify-content:center;gap:20px;margin:0 auto 7px}
+ .device button{font-size:14px;color:var(--quiet);min-height:36px;position:relative}
+ .device button[aria-pressed=true]{color:var(--ink)}
+ .device button[aria-pressed=true]:before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--lime)}
+ .devices{display:block}.devices figure:not(.current){display:none}
+ .shot img{max-width:min(85vw,365px);border-radius:clamp(23px,7vw,38px);max-height:none}
+ figcaption{display:none}
+ .dialogbar h2{font-size:14px}
+ .dialogbar .actions{gap:4px}
+ footer{font-size:12px;align-items:flex-start;flex-wrap:wrap;gap:8px;padding-bottom:max(20px,env(safe-area-inset-bottom))}
+}
+figure:nth-of-type(2) .shot img{border-radius:6% / 2.7%}
+@media(max-width:365px){.docs>a:first-child{display:none}.topics a{font-size:12px}.steps a{padding-inline:10px}.stepTitle{font-size:12px}}
+@media(prefers-reduced-motion:no-preference){#bar{transition:width .24s}a,button,.shot img{transition:color .16s,box-shadow .18s,border-color .18s,background .18s}}
+button:active,.topics a:active,.steps a:active,.docs a:active{opacity:.75;transform:scale(.968)}
+@media(min-width:651px) and (max-width:790px){.topics{gap:18px}.topics a{font-size:14px}}
+main.landscape .devices{grid-template-columns:minmax(0,1fr);gap:clamp(13px,2.4vh,26px);width:min(100%,clamp(435px,calc(109svh - 367px),825px))}
+main.landscape figure{gap:8px}
+main.landscape .shot{width:100%}
+main.landscape .shot img{width:100%;height:auto;max-height:none;border-radius:4.1% / 9%}
+main.landscape figure:nth-child(2) .shot img{border-radius:2.7% / 6%}
+#zoomArea.wide.large img{width:max(130%, min(1540px,142svh))}
+@media(min-width:981px) and (max-height:820px){main.landscape .devices{width:min(100%,clamp(445px,calc(109svh - 293px),603px))}}
+@media(max-width:980px){main.landscape .devices{width:100%}}
+@media(max-width:650px){main.landscape .shot img{max-width:100%}main.landscape .device{margin-bottom:7px}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="chev" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></symbol>
+<symbol id="zoom" viewBox="0 0 24 24"><path d="M4 10V4h6M20 14v6h-6M5 5l5 5m9 9-5-5"/></symbol>
+</svg>
+<div class="wrap">
+<header>
+ <div class="brand">
+  <a href="https://jnysw.github.io/GuitarPal/#latest" aria-label="MelPal 全部更新记录"><svg class="brandmark" viewBox="0 0 32 32" aria-hidden="true"><path d="M10 24V8l15-3v16" stroke-width="3"/><ellipse cx="6" cy="24" rx="4.3" ry="3.6" stroke-width="3"/><ellipse cx="21" cy="21" rx="4.3" ry="3.6" stroke-width="3"/></svg>MelPal</a>
+  <span class="date">2026.12.25 &nbsp; / &nbsp; 1.0.0 (12)</span>
+ </div>
+ <div class="docs"><a href="https://jnysw.github.io/GuitarPal/#latest">历史记录</a><a class="md" download="MelPal-2026-12-25-演奏与竖屏.md" href="./UPDATE.md"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></svg>更新说明</a></div>
+</header>
+<nav aria-label="更新主题" class="topics"></nav>
+<main>
+ <section class="explain">
+  <div class="counter" aria-hidden="true"></div>
+  <h1></h1><p id="brief"></p>
+  <nav class="steps" aria-label="选择界面"></nav>
+  <p id="onMobile"></p>
+  <div class="pager"><button class="round prev" aria-label="上一张"><svg width="19" height="19"><use href="#chev"/></svg></button><div class="track" aria-hidden="true"><i id="bar"></i></div><span class="count" aria-live="polite"></span><button class="round next" aria-label="下一张"><svg width="19" height="19"><use href="#chev"/></svg></button></div>
+ </section>
+ <div class="stage">
+  <div class="device" role="group" aria-label="选择对照图"><button></button><button></button></div>
+  <div class="devices">
+   <figure><button class="shot"><img alt=""><svg width="34" height="34" class="expand"><use href="#zoom"/></svg></button><figcaption></figcaption></figure>
+   <figure><button class="shot"><img alt=""><svg width="34" height="34" class="expand"><use href="#zoom"/></svg></button><figcaption></figcaption></figure>
+  </div>
+ </div>
+</main>
+<footer><span>模拟器截图 · 示例视频与模拟录音 · 点图放大</span><a href="https://github.com/jnysw/GuitarPal/blob/gh-pages/2026-12-25-stage-and-portrait/UPDATE.md">GitHub 更新说明 ↗</a></footer>
+</div>
+<dialog aria-labelledby="dialogTitle"><div class="dialogbar"><h2 id="dialogTitle"></h2><div class="actions"><button id="scale">放大</button><button id="close" class="round" aria-label="关闭"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg></button></div></div><div id="zoomArea"><img alt=""></div></dialog>
+<noscript><a href="./UPDATE.md">打开本轮更新说明</a></noscript>
+<script>
+const chapters=[{"label":"首页","title":"从首页准备伴奏","body":"点吉祥物旁的耳机图标。有一首本地曲目时直接进准备页，有多首时先选曲。","steps":[["journey-home","找到演奏入口","耳机图标就在首页插画旁。没有本地曲目时，可以从这里导入音频或视频。"],["journey-choose-song","多首曲目先选一首","选好就打开准备页。已存方案和音轨文件都在进入后读取，首次使用也无需等待重试。"],["journey-first-backing","未分轨时也能进入","第一次准备伴奏时，页面会提示到练习台的「音频」里完成分轨。返回后可重新检查结果。"],["home-ready","在同一页试听","有可用的分轨时，直接试听、调节音量或选择声部。已有的伴奏方案仍可以从列表调出。"]]},{"label":"倍速","title":"随时调整演奏速度","body":"演奏空间里，曲名旁的数字就是当前倍速。播放时可以放慢难点，暂停时也能先选好速度。","steps":[["stage-tempo","选择倍速","在 0.50× 到 2.00× 之间选常用速度，也可以拖动滑块，或用加减键微调。"],["stage-slow","原处继续","这里调到了 0.75×。播放进度和和弦提示继续跟随伴奏，原先保存的方案不会自动改写。"],["stage-landscape","横屏调速","左侧曲名旁保留倍速入口，右侧仍然可以看和弦与进度。录制期间锁定本次速度。"]]},{"label":"录制","title":"不插耳机，也能录一遍","body":"现在可以直接用手机外放伴奏。音量低一些，麦克风收到的伴奏声也会少一些。","steps":[["stage-settings","允许外放","在「舞台设置」关闭「录制时允许外放」后，未接耳机时伴奏会静音，进度和和弦继续走。"],["stage-record","录制演奏","录制时可以看到外放提示。想改速度，停止这次录制后再调整。"],["stage-listen","先听录音","回听默认不额外叠加伴奏。如果已经听到外放声，保留这个设置即可。"]]},{"label":"离线","title":"横着练，也能看全竖视频","body":"手机横放时，竖视频优先用足左侧高度。播放和进度控制移到右侧，方便边看手型边练习。","steps":[["tall-split","横屏分栏","绿色边框标记视频四边。播放、循环和倍速集中在右侧，画面上下都能看见。"],["rotated-split","识别方向","带旋转标记的竖视频也按实际显示方向排版。拖动分隔条或点「布局」可以改变分栏。"],["tall-fit","完整显示","进全屏后按视频方向显示。示例比手机屏幕更窄，两侧保留黑边，顶部和底部都能看全。"]]},{"label":"链接","title":"竖版链接也能全屏练","body":"哔哩哔哩视频按播放器返回的尺寸排版，YouTube Shorts 会优先使用竖版。识别不到时也能手动选。","steps":[["vertical-landscape","横屏看竖版链接","左侧视频保留足够高度，右侧放循环和播放控制。可在分栏里直接设 A、B 点。"],["vertical-recording","切换到录音","切到录音工具时，视频继续留在左侧。收起再展开也会保留刚才的循环区间。"],["vertical-layout","在「布局」里选画幅","点「自动」「竖版」或「横版」。播放器稍后才返回尺寸时，也会保留你手动选择的方向。"],["vertical-full","全屏跟随视频方向","竖版内容自动转到竖屏，全屏中也能手动切换。退出后回到刚才的练习布局。"]]}]
+const $=s=>document.querySelector(s),all=s=>[...document.querySelectorAll(s)]
+const frames=chapters.flatMap((part,section)=>part.steps.map(([key,name,text],i)=>({key,name,text,section,i})))
+const tabs=$('.topics'),steps=$('.steps'),dialog=$('dialog'),area=$('#zoomArea')
+const devices=['ios','android']
+const fmt=n=>String(n).padStart(2,'0')
+let device=0,current=0,section=-1
+const link=(key,title)=>{let a=document.createElement('a');a.href='#'+key;a.innerHTML=title;return a}
+chapters.forEach((part,i)=>tabs.append(link(part.steps[0][0],'<small>'+fmt(i+1)+'</small>'+part.label)))
+function mark(container,index){[...container.children].forEach((el,i)=>i===index?el.setAttribute('aria-current','true'):el.removeAttribute('aria-current'))}
+function choose(d){
+ device=d
+ all('.device button').forEach((btn,i)=>btn.setAttribute('aria-pressed',String(i===d)))
+ all('figure').forEach((fig,i)=>fig.classList.toggle('current',i===d))
+}
+function render(){
+ current=Math.max(0,frames.findIndex(s=>s.key===location.hash.slice(1)))
+ const step=frames[current],part=chapters[step.section]
+ const landscape=["stage-landscape","tall-split","rotated-split","vertical-landscape","vertical-recording","vertical-layout"].includes(step.key)
+ $('main').classList.toggle('landscape',landscape)
+ area.classList.toggle('wide',landscape)
+ if(section!==step.section){
+  section=step.section
+  mark(tabs,section)
+  $('.counter').textContent=fmt(section+1)+'  /  '+fmt(chapters.length)+'     '+part.label
+  $('h1').textContent=part.title
+  $('#brief').textContent=part.body
+  steps.replaceChildren(...part.steps.map(([key,label,text])=>link(key,'<span class="stepTitle">'+label+'<svg width="16" height="16" aria-hidden="true"><use href="#chev"/></svg></span><span>'+text+'</span>')))
+ }
+ mark(steps,step.i)
+ $('#onMobile').textContent=step.text
+ const labels=['iPhone','Android']
+ const files=devices.map(s=>s+'-'+step.key)
+ all('.device button').forEach((b,i)=>b.textContent=labels[i])
+ all('figure').forEach((fig,i)=>{
+   const img=fig.querySelector('img'),desc=labels[i]+' · '+step.name
+   img.alt=desc
+   img.src='./images/'+files[i]+'.webp'
+   fig.querySelector('button').setAttribute('aria-label','放大 '+desc)
+   fig.querySelector('figcaption').textContent=labels[i]
+ })
+ choose(device)
+ $('#bar').style.width=(100*(current+1)/frames.length)+'%'
+ $('.count').textContent=fmt(current+1)+' / '+fmt(frames.length)
+ document.title=step.name+' · MelPal 演奏与竖屏练习'
+}
+const move=dir=>{
+ location.hash=frames[(current+dir+frames.length)%frames.length].key
+ if(innerWidth<=650 && scrollY>$('main').offsetTop) $('main').scrollIntoView({block:'start'})
+}
+$('.prev').onclick=()=>move(-1)
+$('.next').onclick=()=>move(1)
+all('.device button').forEach((b,i)=>b.onclick=()=>choose(i))
+function scale(large){
+ area.classList.toggle('large',large)
+ $('#scale').textContent=large?'适应屏幕':'放大'
+ area.scrollTop=0
+ area.scrollLeft=(area.scrollWidth-area.clientWidth)/2
+}
+all('.shot').forEach((b,i)=>b.onclick=()=>{
+ const img=b.querySelector('img')
+ $('#dialogTitle').textContent=img.alt
+ $('#zoomArea img').src=img.src
+ $('#zoomArea img').alt=img.alt
+ dialog.showModal()
+ document.body.style.overflow='hidden'
+ scale(false)
+})
+$('#close').onclick=()=>dialog.close()
+dialog.onclose=()=>{document.body.style.overflow=''}
+$('#scale').onclick=$('#zoomArea img').onclick=()=>scale(!area.classList.contains('large'))
+area.onclick=e=>{if(e.target===area)dialog.close()}
+addEventListener('keydown',e=>{
+ if(dialog.open||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return
+ if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();move(e.key==='ArrowLeft'?-1:1)}
+})
+addEventListener('hashchange',render)
+render()
+</script>
+</body>
+</html>
