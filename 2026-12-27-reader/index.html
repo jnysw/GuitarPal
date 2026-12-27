@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>读谱伙伴与首页待完成计划 · MelPal 设计审查</title>
+<style>
+:root{color-scheme:dark;--ink:#fcfcfc;--muted:#b6b6c6;--green:#95fa72}
+*{box-sizing:border-box}
+body{margin:0;background:#111218;color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{width:min(900px,90%);margin:auto;padding:28px 0 56px}
+a{color:var(--green);text-decoration:none}
+a:hover,a:focus-visible{text-decoration:underline;text-underline-offset:4px}
+a:focus-visible,video:focus-visible{outline:2px solid var(--green);outline-offset:5px}
+nav,.heading,footer{display:flex;align-items:baseline;flex-wrap:wrap;gap:8px 20px}
+nav,.heading{justify-content:space-between}
+nav,p,figcaption,.heading span,footer{font-size:14px;color:var(--muted)}
+h1,h2,p,figure{margin:0}
+h1{font-size:clamp(28px,4vw,38px);margin:28px 0 4px;letter-spacing:-.025em}
+h2{font-size:20px;font-weight:600}
+section,footer{border-top:1px solid #ffffff22;margin-top:36px;padding-top:24px}
+.review,.gallery{display:grid;align-items:center}
+.review{grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:28px;margin-top:28px}
+.gallery{grid-template-columns:repeat(3,minmax(0,1fr));gap:22px;margin-top:20px}
+video,img{display:block;height:auto;width:100%;aspect-ratio:804/1748}
+video{max-width:32vh;max-width:32svh;margin:auto;object-fit:contain;border-radius:10% / 4.6%;background:#08090f}
+figure{min-width:0}
+figcaption{text-align:center;margin-top:12px}
+figure>a{display:block;cursor:zoom-in;overflow:hidden;border-radius:10% / 4.6%}
+figure>a:hover{outline:1px solid var(--green);outline-offset:3px}
+.closeup a{width:100%;max-width:460px;max-width:min(460px,60svh);margin:auto;aspect-ratio:320/350;border-radius:20px}
+.closeup img{width:251.25%;max-width:none;transform:translate(calc(-100% * 248 / 804),calc(-100% * 660 / 1748))}
+@media(max-width:660px){
+ main{padding:22px 0 36px}
+ h1{margin-top:18px}
+ .review,.gallery{grid-template-columns:1fr}
+ .review{margin-top:20px}
+ .gallery figure{width:min(100%,330px);margin:auto}
+ .gallery{gap:30px}
+ footer{column-gap:16px}
+}
+.jump{margin-top:20px;justify-content:flex-start}
+:target{scroll-margin-top:14px}
+#plans p{margin-top:6px}
+#plans .review{grid-template-columns:minmax(210px,30%) 1fr}
+.cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 16px}
+.cards figure>a{aspect-ratio:804/336;border-radius:12px}
+.cards img{transform:translateY(calc(-100% * 1050 / 1748))}
+@media(max-width:890px){.cards{grid-template-columns:1fr}#plans .review{align-items:start}#plans .demo{position:sticky;top:24px}}
+@media(max-width:660px){#plans .review{grid-template-columns:1fr}#plans .demo{position:static}}
+</style>
+</head>
+<body>
+<main>
+<nav><a href="../#latest">← MelPal 设计审查</a><time datetime="2026-12-27">2026 年 12 月 27 日</time></nav>
+<nav class="jump" aria-label="本轮内容"><a href="#reading">读谱伙伴</a><a href="#screens">三个场景</a><a href="#plans">待完成计划</a></nav>
+<h1 id="reading">读谱伙伴</h1>
+<p>按立体参考调整喙根和喙尖，保留两侧睫毛与四个高光点。</p>
+<div class="review">
+<figure>
+<video aria-label="音乐伙伴在公园读谱" controls playsinline muted preload="metadata" poster="images/reading.webp" src="park.mp4"><a href="park.mp4">播放公园读谱视频</a></video>
+<figcaption><a href="park.mp4">单独播放公园视频 ↗</a></figcaption>
+</figure>
+<figure class="closeup">
+<a href="images/reading.webp"><img src="images/reading.webp" width="804" height="1748" alt="读谱伙伴眼部与喙部特写"></a>
+<figcaption>眼部与喙部特写</figcaption>
+</figure>
+</div>
+<section id="screens">
+<div class="heading"><h2>三个场景</h2><span>示例数据 · 轻点查看原图</span></div>
+<div class="gallery">
+<figure><a href="images/reading.webp"><img src="images/reading.webp" width="804" height="1748" alt="公园中的读谱伙伴"></a><figcaption>公园</figcaption></figure>
+<figure><a href="images/home.webp"><img src="images/home.webp" width="804" height="1748" alt="首页中的读谱伙伴"></a><figcaption>首页</figcaption></figure>
+<figure><a href="images/detail.webp"><img src="images/detail.webp" width="804" height="1748" alt="曲目详情封面中的读谱伙伴"></a><figcaption>曲目详情</figcaption></figure>
+</div>
+</section>
+<section id="plans">
+<div class="heading"><h2>首页 · 待完成计划</h2><span>轻点查看原图</span></div>
+<p>标题与第一条计划之间的留白略大于条目间距。两条计划完整显示，超过两条时从第二条下部渐隐。滑到底，最后一条完整显示。</p>
+<div class="review">
+<figure class="demo">
+<video aria-label="待完成计划在卡片内滑动时的渐隐演示" controls playsinline muted preload="metadata" poster="images/start.webp" src="plans.mp4"><a href="plans.mp4">播放待完成计划视频</a></video>
+<figcaption><a href="plans.mp4">单独播放计划视频 ↗</a></figcaption>
+</figure>
+<div class="cards">
+<figure><a href="images/two.webp"><img src="images/two.webp" width="804" height="1748" alt="标题和两条待完成计划之间的间距"></a><figcaption>刚好两条，完整显示</figcaption></figure>
+<figure><a href="images/start.webp"><img src="images/start.webp" width="804" height="1748" alt="还有更多计划时，第二条下部开始渐隐"></a><figcaption>列表开头，底部渐隐</figcaption></figure>
+<figure><a href="images/middle.webp"><img src="images/middle.webp" width="804" height="1748" alt="滑动时上下两端的计划逐渐隐去"></a><figcaption>滑到中间，上下渐隐</figcaption></figure>
+<figure><a href="images/end.webp"><img src="images/end.webp" width="804" height="1748" alt="滑到底后最后一条计划清晰可见"></a><figcaption>列表末尾，顶部渐隐</figcaption></figure>
+</div>
+</div>
+</section>
+<footer><span>上一轮审查</span><a href="../2026-12-27-plan-scroll/#plans">首页</a><a href="../2026-12-27-plan-scroll/#library">练习库</a><a href="../2026-12-27-plan-scroll/#profile">个人中心</a></footer>
+</main>
+<script>
+const clips = document.querySelectorAll('video');
+for (const clip of clips) clip.addEventListener('play', () => {
+  for (const other of clips) if (other !== clip) other.pause();
+});
+</script>
+</body>
+</html>
