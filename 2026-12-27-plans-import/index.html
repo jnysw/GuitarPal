@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>练习计划与导入曲目 · MelPal 设计审查</title>
+<style>
+:root{color-scheme:dark;--ink:#fcfcfc;--accent:#95fa72;--sub:#bcbccd;--rule:#ffffff21}
+*{box-sizing:border-box}
+body{margin:0;background:#111218;color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{max-width:980px;width:91%;margin:auto;padding:24px 0 52px}
+h1,h2,p,figure{margin:0}
+h1,h2{font-weight:600;line-height:1.3;letter-spacing:-.02em}
+h1{font-size:clamp(28px,4vw,38px)}
+h2{font-size:clamp(22px,3vw,29px)}
+a{color:var(--accent);text-decoration:none}
+a:hover,a:focus-visible{text-decoration:underline;text-underline-offset:4px}
+a:focus-visible,video:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+header,nav,footer,.heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 16px}
+header,nav,footer,p,figcaption,.heading a{font-size:14px;color:var(--sub)}
+nav{margin:14px 0 20px;justify-content:flex-start;gap:0 22px}
+nav a{color:var(--ink);padding:11px 0}
+nav a:first-child{color:var(--accent)}
+p{margin-top:8px}
+section{scroll-margin-top:20px}
+section+section,footer{margin-top:42px;padding-top:28px;border-top:1px solid var(--rule)}
+.stage,.gallery,.states{display:grid;align-items:start;gap:26px 20px}
+.stage,.gallery{margin-top:22px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.stage{grid-template-columns:minmax(0,34%) minmax(0,1fr);align-items:center;gap:6%}
+.states{gap:clamp(16px,3vw,28px)}
+.gallery.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+#park video{max-width:none}
+.gallery.wide{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:30px}
+.wide img{aspect-ratio:1748/804}
+.wide figure a{border-radius:4.6% / 10%}
+img,video{display:block;width:100%;height:auto;aspect-ratio:804/1748}
+video{margin:auto;max-width:31vh;max-width:31svh;background:#07070a;object-fit:contain;border-radius:10% / 4.6%}
+figure{min-width:0}
+figure a{display:block;cursor:zoom-in;border-radius:10% / 4.6%;overflow:hidden}
+figure a:hover{outline:1px solid var(--accent);outline-offset:3px}
+figcaption{text-align:center;margin-top:10px}
+.states figure a{aspect-ratio:804/136;border-radius:12px}
+.states img{transform:translateY(calc(-100% * 232 / 1748))}
+.states figcaption{text-align:left;margin-top:6px}
+@media(max-width:700px){
+ main{padding:18px 0 36px}
+ nav{margin:8px 0 14px;column-gap:16px}
+ .stage{grid-template-columns:1fr;gap:24px}
+ .states{gap:14px}
+ .gallery,.gallery.four{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 12px}
+ #park .demo{grid-column:1/-1;width:min(100%,280px);width:min(100%,34svh);justify-self:center}
+ .gallery.wide{grid-template-columns:1fr;margin-top:20px}
+ .gallery figcaption{font-size:13px;margin-top:8px}
+ section+section,footer{margin-top:28px;padding-top:22px}
+}
+</style>
+</head>
+<body>
+<main id="top">
+<header><a href="../#latest">← MelPal 设计审查</a><time datetime="2026-12-27">2026 年 12 月 27 日</time></header>
+<nav aria-label="页面导航"><a href="#plans">练习计划</a><a href="#imports">导入曲目</a><a href="#profile">个人中心</a><a href="#library">曲集管理</a><a href="#park">公园与衣橱</a><a href="#calendar">日历与反馈</a><a href="#reminders">提醒设置</a></nav>
+<section id="plans">
+<h1>练习计划</h1>
+<p>「练习日历」改为纯文字入口。对照有计划、没有待练计划和滚动到底部时的导航栏。</p>
+<div class="gallery">
+<figure><a href="images/plans.webp"><img src="images/plans.webp" alt="待完成" width="804" height="1748"></a><figcaption>待完成</figcaption></figure>
+<figure><a href="images/plans-empty.webp"><img src="images/plans-empty.webp" alt="今天没有待练计划" width="804" height="1748"></a><figcaption>今天没有待练计划</figcaption></figure>
+<figure><a href="images/plans-scroll.webp"><img src="images/plans-scroll.webp" alt="滚动到底部" width="804" height="1748"></a><figcaption>滚动到底部</figcaption></figure>
+</div>
+<div class="gallery">
+<figure><a href="images/plans-all.webp"><img src="images/plans-all.webp" alt="全部计划" width="804" height="1748"></a><figcaption>全部计划</figcaption></figure>
+<figure><a href="images/plans-done.webp"><img src="images/plans-done.webp" alt="已完成" width="804" height="1748" loading="lazy"></a><figcaption>已完成</figcaption></figure>
+<figure><a href="images/plans-first.webp"><img src="images/plans-first.webp" alt="初次使用" width="804" height="1748" loading="lazy"></a><figcaption>初次使用</figcaption></figure>
+</div>
+</section>
+<section id="imports">
+<h2>导入曲目</h2>
+<p>「保存到」的文件夹只保留轮廓，内部透出所在行的底色。</p>
+<div class="gallery four">
+<figure><a href="images/link.webp"><img src="images/link.webp" alt="视频链接" width="804" height="1748" loading="lazy"></a><figcaption>视频链接</figcaption></figure>
+<figure><a href="images/local.webp"><img src="images/local.webp" alt="本地导入" width="804" height="1748" loading="lazy"></a><figcaption>本地导入</figcaption></figure>
+<figure><a href="images/poster.webp"><img src="images/poster.webp" alt="使用视频封面" width="804" height="1748" loading="lazy"></a><figcaption>使用视频封面</figcaption></figure>
+<figure><a href="images/empty.webp"><img src="images/empty.webp" alt="尚未选择文件" width="804" height="1748" loading="lazy"></a><figcaption>尚未选择文件</figcaption></figure>
+</div>
+</section>
+<section id="profile">
+<h2>个人中心</h2>
+<p>默认头像用浅灰色图形与底色相乘。浅色页面的导航图标和文字改用灰紫色。</p>
+<div class="gallery four">
+<figure><a href="images/profile.webp"><img src="images/profile.webp" alt="个人中心" width="804" height="1748" loading="lazy"></a><figcaption>个人中心</figcaption></figure>
+<figure><a href="images/edit.webp"><img src="images/edit.webp" alt="编辑资料" width="804" height="1748" loading="lazy"></a><figcaption>编辑资料</figcaption></figure>
+<figure><a href="images/guide.webp"><img src="images/guide.webp" alt="功能介绍" width="804" height="1748" loading="lazy"></a><figcaption>功能介绍</figcaption></figure>
+<figure><a href="images/privacy.webp"><img src="images/privacy.webp" alt="本地数据与隐私" width="804" height="1748" loading="lazy"></a><figcaption>本地数据与隐私</figcaption></figure>
+</div>
+<div class="gallery four">
+<figure><a href="images/profile-help.webp"><img src="images/profile-help.webp" alt="帮助与分享" width="804" height="1748" loading="lazy"></a><figcaption>帮助与分享</figcaption></figure>
+<figure><a href="images/avatar-sheet.webp"><img src="images/avatar-sheet.webp" alt="更换头像" width="804" height="1748" loading="lazy"></a><figcaption>更换头像</figcaption></figure>
+<figure><a href="images/share.webp"><img src="images/share.webp" alt="分享" width="804" height="1748" loading="lazy"></a><figcaption>分享</figcaption></figure>
+<figure><a href="images/feedback.webp"><img src="images/feedback.webp" alt="问题反馈" width="804" height="1748" loading="lazy"></a><figcaption>问题反馈</figcaption></figure>
+</div>
+<div class="gallery four">
+<figure><a href="images/settings.webp"><img src="images/settings.webp" alt="应用设置" width="804" height="1748" loading="lazy"></a><figcaption>应用设置</figcaption></figure>
+<figure><a href="images/account-edit.webp"><img src="images/account-edit.webp" alt="账号资料" width="804" height="1748" loading="lazy"></a><figcaption>账号资料</figcaption></figure>
+<figure><a href="images/account.webp"><img src="images/account.webp" alt="账号与同步" width="804" height="1748" loading="lazy"></a><figcaption>账号与同步</figcaption></figure>
+<figure><a href="images/changes.webp"><img src="images/changes.webp" alt="更新日志" width="804" height="1748" loading="lazy"></a><figcaption>更新日志</figcaption></figure>
+</div>
+</section>
+<section id="library">
+<h2>曲集管理</h2>
+<p>「添加曲目」「管理」与「全选」使用同一款文字按钮。右上角菜单按四行排列。</p>
+<div class="gallery four">
+<figure><a href="images/collection.webp"><img src="images/collection.webp" alt="曲集管理" width="804" height="1748" loading="lazy"></a><figcaption>曲集管理</figcaption></figure>
+<figure><a href="images/collection-batch.webp"><img src="images/collection-batch.webp" alt="多选曲目" width="804" height="1748" loading="lazy"></a><figcaption>多选曲目</figcaption></figure>
+<figure><a href="images/collection-menu.webp"><img src="images/collection-menu.webp" alt="曲集菜单" width="804" height="1748" loading="lazy"></a><figcaption>曲集菜单</figcaption></figure>
+<figure><a href="images/detail-menu.webp"><img src="images/detail-menu.webp" alt="曲目菜单" width="804" height="1748" loading="lazy"></a><figcaption>曲目菜单</figcaption></figure>
+</div>
+<div class="gallery wide">
+<figure><a href="images/landscape.webp"><img src="images/landscape.webp" alt="横屏练习库" width="1748" height="804" loading="lazy"></a><figcaption>横屏练习库</figcaption></figure>
+<figure><a href="images/landscape-menu.webp"><img src="images/landscape-menu.webp" alt="横屏曲目菜单" width="1748" height="804" loading="lazy"></a><figcaption>横屏曲目菜单</figcaption></figure>
+</div>
+</section>
+<section id="park">
+<h2>公园与衣橱</h2>
+<p>播放视频可以查看选曲列表和试穿时的公园背景动效。</p>
+<div class="gallery">
+<figure class="demo"><video controls muted playsinline preload="metadata" aria-label="公园选曲与衣橱试穿演示" poster="images/song-picker.webp" src="park.mp4"><a href="park.mp4">播放选曲与试穿演示</a></video><figcaption>选曲与试穿</figcaption></figure>
+<figure><a href="images/song-picker.webp"><img src="images/song-picker.webp" alt="选择练习曲目" width="804" height="1748" loading="lazy"></a><figcaption>选择练习曲目</figcaption></figure>
+<figure><a href="images/fitting.webp"><img src="images/fitting.webp" alt="试穿排练衫" width="804" height="1748" loading="lazy"></a><figcaption>试穿排练衫</figcaption></figure>
+</div>
+<div class="gallery">
+<figure><a href="images/task.webp"><img src="images/task.webp" alt="伙伴任务" width="804" height="1748" loading="lazy"></a><figcaption>伙伴任务</figcaption></figure>
+<figure><a href="images/green.webp"><img src="images/green.webp" alt="试戴荧绿墨镜" width="804" height="1748" loading="lazy"></a><figcaption>试戴荧绿墨镜</figcaption></figure>
+<figure><a href="images/orange.webp"><img src="images/orange.webp" alt="预览排练眼镜" width="804" height="1748" loading="lazy"></a><figcaption>预览排练眼镜</figcaption></figure>
+</div>
+</section>
+<section id="calendar">
+<h2>日历与反馈</h2>
+<div class="gallery">
+<figure><a href="images/calendar-week.webp"><img src="images/calendar-week.webp" alt="周视图" width="804" height="1748" loading="lazy"></a><figcaption>周视图</figcaption></figure>
+<figure><a href="images/calendar-month.webp"><img src="images/calendar-month.webp" alt="月视图" width="804" height="1748" loading="lazy"></a><figcaption>月视图</figcaption></figure>
+<figure><a href="images/calendar-month-empty.webp"><img src="images/calendar-month-empty.webp" alt="当天无记录" width="804" height="1748" loading="lazy"></a><figcaption>当天无记录</figcaption></figure>
+</div>
+<div class="gallery">
+<figure><a href="images/insights.webp"><img src="images/insights.webp" alt="练习反馈" width="804" height="1748" loading="lazy"></a><figcaption>练习反馈</figcaption></figure>
+<figure><a href="images/insights-empty.webp"><img src="images/insights-empty.webp" alt="暂无练习记录" width="804" height="1748" loading="lazy"></a><figcaption>暂无练习记录</figcaption></figure>
+<figure><a href="images/reminder-plan.webp"><img src="images/reminder-plan.webp" alt="单个计划提醒" width="804" height="1748" loading="lazy"></a><figcaption>单个计划提醒</figcaption></figure>
+</div>
+</section>
+<section id="reminders">
+<h2>提醒设置</h2>
+<div class="gallery four">
+<figure><a href="images/reminders.webp"><img src="images/reminders.webp" alt="提醒设置" width="804" height="1748" loading="lazy"></a><figcaption>提醒设置</figcaption></figure>
+<figure><a href="images/reminders-denied.webp"><img src="images/reminders-denied.webp" alt="未开启通知" width="804" height="1748" loading="lazy"></a><figcaption>未开启通知</figcaption></figure>
+<figure><a href="images/daily.webp"><img src="images/daily.webp" alt="早晚通知" width="804" height="1748" loading="lazy"></a><figcaption>早晚通知</figcaption></figure>
+<figure><a href="images/daily-off.webp"><img src="images/daily-off.webp" alt="暂停提醒" width="804" height="1748" loading="lazy"></a><figcaption>暂停提醒</figcaption></figure>
+</div>
+</section>
+<footer><span>应用界面预览 · 使用示例数据</span><a href="#top">返回顶部 ↑</a></footer></main></body></html>
