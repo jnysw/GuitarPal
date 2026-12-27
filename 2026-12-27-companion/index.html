@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="theme-color" content="#101014">
+<title>音乐伙伴与练习界面 · MelPal</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#f8f7fc;--muted:#bcbacb;--lime:#a1f888;--line:#ffffff26}
+body{margin:0;color:var(--ink);background:radial-gradient(ellipse at 73% 30%,#34285a77,transparent 55%),#101014;font:15px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+a,button{color:inherit;text-decoration:none;touch-action:manipulation}
+a:focus-visible,button:focus-visible{outline:3px solid var(--lime);outline-offset:4px}
+main{max-width:1020px;min-height:100svh;margin:auto;padding:36px;display:grid;grid-template-columns:1fr minmax(295px,402px);align-items:start;gap:5vw}
+header a{color:var(--lime);font-weight:600}
+time{margin-left:16px;color:var(--muted);font-size:13px}
+h1{font-size:clamp(29px,3.7vw,42px);letter-spacing:-.025em;margin:14px 0 8px;line-height:1.3}
+p{color:var(--muted);margin:0 0 20px}
+fieldset{padding:0;margin:18px 0 0;border:0;display:flex;gap:8px;flex-wrap:wrap;min-width:0}
+legend{font-weight:600;padding:0 0 7px;margin:0}
+button{font:inherit;font-size:14px;background:#ffffff06;border:1px solid var(--line);padding:9px 17px;min-height:44px;cursor:pointer;border-radius:28px}
+button:hover{border-color:#ffffff70}
+button[aria-pressed=true]{background:var(--lime);border-color:transparent;color:#15151d;font-weight:600}
+figure{margin:0;text-align:center;position:sticky;top:5svh}
+figure a,figure video{display:block;margin:auto;width:min(100%,39svh);border-radius:11%/5.1%;overflow:hidden;box-shadow:0 24px 72px #0007;cursor:zoom-in}
+[hidden]{display:none!important}video{display:block;background:#171621}img{width:100%;height:auto;display:block}
+figcaption{margin-top:16px;color:var(--muted);font-size:14px;min-height:3.2em;text-wrap:balance}
+@media(max-width:760px){
+main{display:flex;flex-direction:column;align-items:stretch;gap:14px;padding:20px 18px 36px;max-width:520px}
+section{display:contents}
+h1{font-size:26px;margin:6px 0}
+header p{font-size:13px;margin:0}
+figure{order:1;position:static}nav{order:2}
+figure a,figure video{width:min(100%,27svh)}
+figcaption{margin-top:8px;min-height:1.6em}
+fieldset{margin-top:12px;gap:6px}fieldset:first-child{margin-top:0}
+button{padding:7px 12px}
+}
+</style>
+</head>
+<body>
+<main>
+<section>
+<header>
+<a href="../#latest">‹ MelPal 设计审查</a><time datetime="2026-12-27">2026.12.27</time>
+<h1>音乐伙伴与练习界面</h1>
+<p>点选画面查看细节，或播放公园动效。使用示例数据，按 iPhone 尺寸渲染。</p>
+</header>
+<nav aria-label="选择画面"><fieldset><legend>首页</legend><button type="button" data-shot="today" data-note="输入框和预备歌单顶部对齐，下方两张卡共用相同内边距。" aria-pressed="true">今日练习</button><button type="button" data-shot="today-blank" data-note="首次使用时显示待添加。" aria-pressed="false">未添加</button><button type="button" data-shot="paste" data-note="点上方输入框打开粘贴面板，Start 仍可继续练习。" aria-pressed="false">粘贴链接</button><button type="button" data-shot="bubble" data-note="双击伙伴显示气泡，轻点眼镜进入音乐伙伴。" aria-pressed="false">双击伙伴</button><button type="button" data-shot="today-scroll" data-note="顶部只模糊下方内容，无白色填充。" aria-pressed="false">滚动</button><button type="button" data-shot="today-scroll-far" data-note="滚动到底，查看最近上传与悬浮导航。" aria-pressed="false">最近上传</button></fieldset>
+<fieldset><legend>音乐伙伴</legend><button type="button" data-shot="park-free" data-note="轻点伙伴切换动作，点树冠触发回弹。" aria-pressed="false">公园</button><button type="button" data-shot="motion" data-note="依次点击左、右两棵树。" aria-pressed="false">播放点树动效</button><button type="button" data-shot="park-picker" data-note="任务曲目由用户选择。" aria-pressed="false">选曲</button><button type="button" data-shot="park-task" data-note="同一曲目的真实历史循环可以累计。" aria-pressed="false">任务</button><button type="button" data-shot="park-reward" data-note="同一曲目累计 3 次循环，解锁排练衫。" aria-pressed="false">解锁</button><button type="button" data-shot="park-shirt" data-note="试穿排练衫，确认后换上。" aria-pressed="false">试穿</button><button type="button" data-shot="park-locked" data-note="任意一首曲目有有效练习时长且正常结束，即可解锁排练眼镜。" aria-pressed="false">未解锁</button><button type="button" data-shot="park-green" data-note="荧绿墨镜默认拥有。" aria-pressed="false">配饰</button><button type="button" data-shot="park-outfit" data-note="切换配饰保留当前服装。" aria-pressed="false">穿戴效果</button></fieldset>
+<fieldset><legend>换装同步</legend><button type="button" data-shot="guitar-green" data-note="缩短小腿，脚底和投影保持原位。" aria-pressed="false">首页抱琴</button><button type="button" data-shot="library-green" data-note="暂存卡同步显示排练衫和荧绿墨镜。" aria-pressed="false">练习库</button><button type="button" data-shot="read-orange" data-note="排练衫与排练眼镜。" aria-pressed="false">首页看谱</button><button type="button" data-shot="detail-orange" data-note="无视频封面时，详情插画同步装扮。" aria-pressed="false">曲目详情</button></fieldset>
+<fieldset><legend>练习库与导入</legend><button type="button" data-shot="library" data-note="显示练过的片段数与总片段数。" aria-pressed="false">暂存卡</button><button type="button" data-shot="library-local" data-note="曲目没有片段时隐藏进度行。" aria-pressed="false">无片段</button><button type="button" data-shot="detail" data-note="练习记录、笔记、片段和下次练习均按曲目变化。" aria-pressed="false">曲目详情</button><button type="button" data-shot="cover" data-note="来源未提供封面时使用舞台插画。" aria-pressed="false">链接导入</button><button type="button" data-shot="cover-local" data-note="没有可用封面时使用插画。" aria-pressed="false">本地导入</button><button type="button" data-shot="library-poster" data-note="样例文件带有公园风景封面。" aria-pressed="false">有封面的暂存卡</button><button type="button" data-shot="detail-poster" data-note="保留样例文件的封面，标题下方渐暗以保证可读性。" aria-pressed="false">有封面的详情</button></fieldset>
+<fieldset><legend>计划与个人</legend><button type="button" data-shot="plans" data-note="查看待完成计划和本周足迹。" aria-pressed="false">计划</button><button type="button" data-shot="plans-empty" data-note="暂无计划时显示缩小的完整伙伴。" aria-pressed="false">待开始</button><button type="button" data-shot="plans-scroll-far" data-note="查看内容经过顶部工具栏和底部导航的效果。" aria-pressed="false">计划滚动</button><button type="button" data-shot="profile" data-note="查看分组、字号与卡片间距。" aria-pressed="false">个人</button><button type="button" data-shot="profile-help" data-note="分组标题与副文案使用常规字重，列表标题使用中等字重。" aria-pressed="false">帮助与分享</button><button type="button" data-shot="settings" data-note="保留练习倍速设置，移除外观模式选项。" aria-pressed="false">应用设置</button></fieldset></nav>
+</section>
+<figure>
+<a href="images/today.webp" target="_blank" rel="noopener" aria-label="打开原尺寸截图"><img src="images/today.webp" width="804" height="1748" alt="首页默认状态"></a>
+<video controls playsinline muted hidden preload="metadata" aria-label="公园左右树冠点按动画" src="park.mp4"></video>
+<figcaption aria-live="polite">输入框和预备歌单顶部对齐，下方两张卡共用相同内边距。</figcaption>
+</figure>
+</main>
+<script>
+const controls = [...document.querySelectorAll('button[data-shot]')];
+const image = document.querySelector('img');
+const video = document.querySelector('video');
+function select(button) {
+  const demo = button.dataset.shot === 'motion';
+  video.hidden = !demo;
+  image.parentElement.hidden = demo;
+  if (demo) { video.currentTime=0; video.play().catch(()=>{}); }
+  else video.pause();
+  for (const item of controls) item.setAttribute('aria-pressed', String(item === button));
+  if (!demo) image.src = 'images/' + button.dataset.shot + '.webp';
+  image.parentElement.href = image.src;
+  image.alt = button.parentElement.querySelector('legend').textContent + ' · ' + button.textContent;
+  document.querySelector('figcaption').textContent = button.dataset.note;
+  history.replaceState(null, '', '#' + button.dataset.shot);
+  if (matchMedia('(max-width:760px)').matches && (demo ? video : image).getBoundingClientRect().top < 0) {
+    (demo ? video : image).scrollIntoView({block:'start'});
+  }
+}
+for (const btn of controls) btn.onclick = () => select(btn);
+const linked = controls.find(btn => btn.dataset.shot === location.hash.slice(1));
+if (linked) select(linked);
+</script>
+</body>
+</html>
