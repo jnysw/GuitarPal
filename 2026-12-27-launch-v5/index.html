@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#101016">
+<title>MelPal · 练习、演奏与 V5 开屏</title>
+<style>
+*{box-sizing:border-box}html{color-scheme:dark;scroll-padding-top:20px;font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif;background:#101016;color:#fcfcfc}body{margin:0;background:radial-gradient(ellipse 75% 430px at 79% -100px,#40317990,transparent)}main{width:min(1184px,92%);margin:auto;padding:32px 0 24px}header,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;color:#acaabb;font-size:14px}header b{color:#fcfcfc;font-size:18px;letter-spacing:-.02em}time{font-variant-numeric:tabular-nums}h1{font-size:clamp(30px,4.8vw,52px);letter-spacing:-.035em;line-height:1.18;margin:38px 0 14px}p{max-width:50em;margin:0;color:#bebccd;font-size:15px}nav{display:flex;gap:12px 26px;flex-wrap:wrap;margin:24px 0 30px;font-size:14px;color:#cdc0ff}a{color:inherit;text-decoration:none}a:hover,button:hover{color:#95fa72}button:focus-visible,a:focus-visible,video:focus-visible{outline:2px solid #ae99ff;outline-offset:5px}
+section{padding:32px 0 38px;border-top:1px solid #ffffff1f}h2{font-size:clamp(22px,2.7vw,28px);font-weight:600;line-height:1.35;margin:0 0 10px}h2 span{color:#aa99f7;font-size:14px;margin-right:14px;vertical-align:.2em}article{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:24px 18px;margin-top:22px}figure{margin:0;min-width:0}figcaption{font-size:14px;line-height:1.5;margin:0 0 10px;color:#deddea}img,video{display:block;width:100%;height:auto}figure a{display:block;overflow:hidden;border-radius:10%/4.6%;box-shadow:0 0 0 1px #ffffff12}figure a:hover{box-shadow:0 0 0 1.4px #b5acff}footer{padding:16px 0 calc(16px + env(safe-area-inset-bottom));border-top:1px solid #ffffff18;flex-wrap:wrap}dialog{background:transparent;overflow:visible;border:0;padding:0;max-width:96vw;max-height:98dvh;margin:auto;color:white}dialog::backdrop{background:#08080ef2}dialog img{object-fit:contain;max-height:calc(98dvh - 68px);width:auto;max-width:96vw;margin:auto;border-radius:24px}dialog div{display:flex;margin:8px auto 0;align-items:center;justify-content:center;gap:6px}dialog button{font:inherit;color:#edeaf8;border:0;border-radius:24px;background:#282533;min-width:44px;min-height:44px}dialog span{text-align:center;min-width:110px;font-size:13px}html:has(dialog[open]){overflow:hidden}
+@media(max-width:860px){article{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 14px}}@media(max-width:570px){main{padding-top:22px;width:90%}h1{margin:26px 0 12px}p{font-size:14px}section{padding:24px 0 28px}nav{gap:10px 18px;margin:20px 0 26px}figcaption{font-size:13px}header,footer{font-size:13px}}
+
+.demos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(12px,4vw,52px);max-width:730px;margin:auto}
+.demos h2{font-size:clamp(14px,1.8vw,18px);font-weight:500;margin-bottom:14px;text-align:center}
+.demos video{border-radius:9%/4.14%;background:#171620;outline:1px solid #ffffff16}
+#stage article,#toolbar article{grid-template-columns:repeat(2,minmax(0,1fr));max-width:860px;margin:24px auto 0}
+dialog span{max-width:calc(95vw - 158px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(max-width:480px){.demos{grid-template-columns:1fr;gap:32px;max-width:294px}.demos h2{font-size:16px}}
+</style>
+<main id="top">
+<header><a href="../#latest"><b>MelPal</b>　审查记录 ↗</a><time datetime="2026-12-27">2026.12.27</time></header>
+<h1>练习、演奏与 V5 开屏</h1>
+<p>点击任一截图可看大图，左右滑动切换。所有界面均使用示例数据。</p>
+<nav><a href="#stage">舞台与进度条</a><a href="#toolbar">练习空间</a><a href="#takes">演奏录音</a><a href="#launch">开屏关键帧</a></nav>
+<section class="demos"><div><h2>左滑删除与取消</h2><video playsinline muted controls preload="metadata" aria-label="左滑删除与取消" src="swipe.mp4" poster="stage-swipe.webp" width="804" height="1748"></video></div><div><h2>开屏动画 · V5</h2><video playsinline muted controls preload="metadata" aria-label="开屏动画 · V5" src="launch.mp4" poster="frame-117.webp" width="804" height="1748"></video></div></section><section id="stage"><h2><span>01</span>演奏空间</h2><p>舞台灯光在两侧渐隐。暂停和录制共用同一套进度条颜色，录制时无法拖动。</p><article><figure><figcaption>暂停</figcaption><a href="stage-paused.webp"><img src="stage-paused.webp" alt="暂停" width="804" height="1748"></a></figure><figure><figcaption>录制中</figcaption><a href="stage-recording.webp"><img src="stage-recording.webp" alt="录制中" width="804" height="1748"></a></figure></article></section>
+<section id="toolbar"><h2><span>02</span>练习空间</h2><p>顶部圆形按钮的填充减淡，保持图标、点击范围与原有操作。</p><article><figure><figcaption>历史录音</figcaption><a href="record-history.webp"><img src="record-history.webp" alt="历史录音" width="804" height="1748"></a></figure><figure><figcaption>草稿回听</figcaption><a href="record-draft.webp"><img src="record-draft.webp" alt="草稿回听" width="804" height="1748"></a></figure></article></section>
+<section id="takes"><h2><span>03</span>演奏录音</h2><p>轻点录音回听，左滑露出垃圾桶。点击后仍需确认。向右滑或轻点空白处可收起。</p><article><figure><figcaption>暂无录音</figcaption><a href="stage-empty.webp"><img src="stage-empty.webp" alt="暂无录音" width="804" height="1748"></a></figure><figure><figcaption>已保存</figcaption><a href="stage-saved.webp"><img src="stage-saved.webp" alt="已保存" width="804" height="1748"></a></figure><figure><figcaption>左滑展开</figcaption><a href="stage-swipe.webp"><img src="stage-swipe.webp" alt="左滑展开" width="804" height="1748"></a></figure><figure><figcaption>删除确认</figcaption><a href="stage-confirm.webp"><img src="stage-confirm.webp" alt="删除确认" width="804" height="1748"></a></figure><figure><figcaption>多条录音</figcaption><a href="stage-list.webp"><img src="stage-list.webp" alt="多条录音" width="804" height="1748"></a></figure><figure><figcaption>单行展开</figcaption><a href="stage-multi.webp"><img src="stage-multi.webp" alt="单行展开" width="804" height="1748"></a></figure><figure><figcaption>列表底部</figcaption><a href="stage-end.webp"><img src="stage-end.webp" alt="列表底部" width="804" height="1748"></a></figure></article></section>
+<section id="launch"><h2><span>04</span>开屏动画 · V5</h2><p>紫绿双点从白底出发，最后定格为 MelPal 标志。以下是应用动画的实际渲染帧。</p><article><figure><figcaption>0.00 秒</figcaption><a href="frame-000.webp"><img src="frame-000.webp" alt="0.00 秒" width="804" height="1748"></a></figure><figure><figcaption>1.13 秒</figcaption><a href="frame-068.webp"><img src="frame-068.webp" alt="1.13 秒" width="804" height="1748"></a></figure><figure><figcaption>1.95 秒</figcaption><a href="frame-117.webp"><img src="frame-117.webp" alt="1.95 秒" width="804" height="1748"></a></figure><figure><figcaption>3.98 秒</figcaption><a href="frame-239.webp"><img src="frame-239.webp" alt="3.98 秒" width="804" height="1748"></a></figure></article></section>
+<footer><a href="../#latest">← 审查记录</a><span>Flutter 组件预览 · 模拟播放与录音</span><a href="#top">回到顶部 ↑</a></footer>
+</main>
+<dialog aria-label="完整界面"><img alt=""><div><button type="button" aria-label="上一张">←</button><span aria-live="polite"></span><button type="button" aria-label="下一张">→</button><button type="button" aria-label="关闭">×</button></div></dialog>
+<script>
+const frames=[...document.querySelectorAll('figure a')],popup=document.querySelector('dialog'),pic=popup.querySelector('img'),desc=popup.querySelector('span'),[prev,next,closeBtn]=popup.querySelectorAll('button')
+let pos=0,point
+function show(n){
+pos=(n+frames.length)%frames.length
+const frame=frames[pos]
+pic.src=frame.href
+pic.alt=frame.firstElementChild.alt
+desc.textContent=(pos+1)+' / '+frames.length+'　'+pic.alt
+if(!popup.open)popup.showModal()
+}
+frames.forEach((el,i)=>el.addEventListener('click',e=>{if(e.metaKey||e.ctrlKey||e.shiftKey||!popup.showModal)return;e.preventDefault();show(i)}))
+prev.onclick=()=>show(pos-1)
+next.onclick=()=>show(pos+1)
+closeBtn.onclick=()=>popup.close()
+popup.onclick=e=>{if(e.target===popup)popup.close()}
+popup.onkeydown=e=>{if(e.key==='ArrowRight')show(pos+1);if(e.key==='ArrowLeft')show(pos-1)}
+pic.ontouchstart=e=>{point=e.touches.length===1?e.touches[0]:null}
+pic.ontouchend=e=>{if(!point)return;const t=e.changedTouches[0],x=t.clientX-point.clientX;if(Math.abs(x)>45&&Math.abs(x)>Math.abs(t.clientY-point.clientY)*1.5)show(pos+(x<0?1:-1));point=null}
+</script>
+</html>
