@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>公园任务与换装 · MelPal 设计审查</title>
+<style>
+:root{color-scheme:dark;--ink:#fcfcfc;--accent:#95fa72;--sub:#bcbccd;--rule:#ffffff21}
+*{box-sizing:border-box}
+body{margin:0;background:#111218;color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{max-width:980px;width:91%;margin:auto;padding:24px 0 52px}
+h1,h2,p,figure{margin:0}
+h1,h2{font-weight:600;line-height:1.3;letter-spacing:-.02em}
+h1{font-size:clamp(28px,4vw,38px)}
+h2{font-size:clamp(22px,3vw,29px)}
+a{color:var(--accent);text-decoration:none}
+a:hover,a:focus-visible{text-decoration:underline;text-underline-offset:4px}
+a:focus-visible,video:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+header,nav,footer,.heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 16px}
+header,nav,footer,p,figcaption,.heading a{font-size:14px;color:var(--sub)}
+nav{margin:14px 0 20px;justify-content:flex-start;gap:0 22px}
+nav a{color:var(--ink);padding:11px 0}
+nav a:first-child{color:var(--accent)}
+p{margin-top:8px}
+section{scroll-margin-top:20px}
+section+section,footer{margin-top:42px;padding-top:28px;border-top:1px solid var(--rule)}
+.stage,.gallery,.states{display:grid;align-items:start;gap:26px 20px}
+.stage,.gallery{margin-top:22px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.stage{grid-template-columns:minmax(0,34%) minmax(0,1fr);align-items:center;gap:6%}
+.states{gap:clamp(16px,3vw,28px)}
+.gallery.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+#park video{max-width:none}
+.gallery.wide{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:30px}
+.wide img{aspect-ratio:1748/804}
+.wide figure a{border-radius:4.6% / 10%}
+img,video{display:block;width:100%;height:auto;aspect-ratio:804/1748}
+video{margin:auto;max-width:31vh;max-width:31svh;background:#07070a;object-fit:contain;border-radius:10% / 4.6%}
+figure{min-width:0}
+figure a{display:block;cursor:zoom-in;border-radius:10% / 4.6%;overflow:hidden}
+figure a:hover{outline:1px solid var(--accent);outline-offset:3px}
+figcaption{text-align:center;margin-top:10px}
+.states figure a{aspect-ratio:804/136;border-radius:12px}
+.states img{transform:translateY(calc(-100% * 232 / 1748))}
+.states figcaption{text-align:left;margin-top:6px}
+@media(max-width:700px){
+ main{padding:18px 0 36px}
+ nav{margin:8px 0 14px;column-gap:16px}
+ .stage{grid-template-columns:1fr;gap:24px}
+ .states{gap:14px}
+ .gallery,.gallery.four{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 12px}
+ #park .demo{grid-column:1/-1;width:min(100%,280px);width:min(100%,34svh);justify-self:center}
+ .gallery.wide{grid-template-columns:1fr;margin-top:20px}
+ .gallery figcaption{font-size:13px;margin-top:8px}
+ section+section,footer{margin-top:28px;padding-top:22px}
+}
+</style>
+</head>
+<body>
+<main id="top">
+<header><a href="../#latest">← MelPal 设计审查</a><time datetime="2026-12-27">2026 年 12 月 27 日</time></header>
+<nav aria-label="页面导航"><a href="#park">公园任务与换装</a><a href="#search">查找曲目</a><a href="#collection-empty">空曲集</a><a href="#menus">曲集与曲目菜单</a><a href="#profile">个人中心</a><a href="#plans">计划与日历</a><a href="#library">练习库</a><a href="#import">导入曲目</a></nav>
+<section id="park">
+<h1>公园任务与换装</h1>
+<p>衣橱里的「去练」和「继续练」保留绿色。其他未解锁按钮为半透明深色底、白字，解锁后变绿。视频使用示例练习记录。</p>
+<div class="gallery">
+<figure class="demo"><video aria-label="从选曲到解锁试穿排练衫" controls playsinline muted preload="metadata" poster="images/reading.webp" src="park.mp4"><a href="park.mp4">播放公园任务与选曲演示</a></video><figcaption>伙伴任务 → 解锁 → 试穿</figcaption></figure>
+<figure><a href="images/reading.webp" aria-label="放大查看公园读谱"><img src="images/reading.webp" alt="公园读谱" width="804" height="1748"></a><figcaption>公园读谱</figcaption></figure>
+<figure><a href="images/task.webp" aria-label="放大查看伙伴任务"><img src="images/task.webp" alt="伙伴任务" width="804" height="1748"></a><figcaption>伙伴任务</figcaption></figure>
+</div>
+<div class="gallery four">
+<figure><a href="images/none.webp"><img src="images/none.webp" alt="不戴配饰" width="804" height="1748" loading="lazy"></a><figcaption>不戴配饰</figcaption></figure>
+<figure><a href="images/park-green.webp" aria-label="放大查看荧绿墨镜"><img src="images/park-green.webp" alt="荧绿墨镜" width="804" height="1748" loading="lazy"></a><figcaption>荧绿墨镜</figcaption></figure>
+<figure><a href="images/park-orange.webp"><img src="images/park-orange.webp" alt="试戴已解锁的排练眼镜" width="804" height="1748" loading="lazy"></a><figcaption>试戴已解锁的排练眼镜</figcaption></figure>
+<figure><a href="images/park-locked.webp" aria-label="放大查看排练眼镜 · 待解锁"><img src="images/park-locked.webp" alt="排练眼镜 · 待解锁" width="804" height="1748" loading="lazy"></a><figcaption>排练眼镜 · 待解锁</figcaption></figure>
+</div>
+<div class="gallery four">
+<figure><a href="images/shirt-trial.webp"><img src="images/shirt-trial.webp" alt="排练衫 · 待解锁" width="804" height="1748" loading="lazy"></a><figcaption>排练衫 · 待解锁</figcaption></figure>
+<figure><a href="images/park-reward.webp" aria-label="放大查看解锁排练衫"><img src="images/park-reward.webp" alt="解锁排练衫" width="804" height="1748" loading="lazy"></a><figcaption>解锁排练衫</figcaption></figure>
+<figure><a href="images/park-shirt.webp" aria-label="放大查看试穿排练衫"><img src="images/park-shirt.webp" alt="试穿排练衫" width="804" height="1748" loading="lazy"></a><figcaption>试穿排练衫</figcaption></figure>
+<figure><a href="images/park-task-green.webp"><img src="images/park-task-green.webp" alt="确认佩戴后 · 伙伴任务" width="804" height="1748" loading="lazy"></a><figcaption>确认佩戴后 · 伙伴任务</figcaption></figure>
+</div>
+</section>
+<section id="search">
+<div class="heading"><h2>查找曲目</h2><a href="#top">回顶部 ↑</a></div>
+<p>放大镜为 24 × 24，不透明度 50%。提示文字用苹方 Regular 14，行高 24，不透明度 80%。</p>
+<div class="stage">
+<figure><video aria-label="从轻点搜索框到输入曲名" controls playsinline muted preload="metadata" poster="images/search.webp" src="search.mp4"><a href="search.mp4">播放搜索演示</a></video></figure>
+<div class="states">
+<figure><a href="images/search.webp" aria-label="放大查看查找曲目 · 未聚焦"><img src="images/search.webp" alt="查找曲目 · 未聚焦" width="804" height="1748"></a><figcaption>未聚焦</figcaption></figure>
+<figure><a href="images/search-focus.webp" aria-label="放大查看查找曲目 · 轻点搜索框"><img src="images/search-focus.webp" alt="查找曲目 · 轻点搜索框" width="804" height="1748"></a><figcaption>轻点搜索框</figcaption></figure>
+<figure><a href="images/search-typed.webp" aria-label="放大查看查找曲目 · 已输入曲名"><img src="images/search-typed.webp" alt="查找曲目 · 已输入曲名" width="804" height="1748"></a><figcaption>已输入曲名</figcaption></figure>
+</div>
+</div>
+</section>
+<section id="collection-empty">
+<div class="heading"><h2>空曲集</h2><a href="#top">回顶部 ↑</a></div>
+<p>两个入口采用相同的字号、底色和触控高度。轻点图片可查看原图。</p>
+<div class="gallery">
+<figure><a href="images/collection-empty.webp"><img src="images/collection-empty.webp" alt="空曲集的两个导入入口" width="804" height="1748"></a><figcaption>空曲集 · 402 宽</figcaption></figure>
+<figure><a href="images/collection-empty-small.webp"><img src="images/collection-empty-small.webp" alt="窄屏上的空曲集与完整封面" width="640" height="1136" style="aspect-ratio:640/1136"></a><figcaption>空曲集 · 320 宽</figcaption></figure>
+<figure><a href="images/collection.webp" aria-label="放大查看曲集"><img src="images/collection.webp" alt="曲集" width="804" height="1748" loading="lazy"></a><figcaption>添加曲目后</figcaption></figure>
+</div>
+</section>
+<section id="menus">
+<div class="heading"><h2>曲集与曲目菜单</h2><a href="#top">回顶部 ↑</a></div>
+<div class="gallery">
+<figure><a href="images/collection-menu.webp" aria-label="放大查看曲集菜单"><img src="images/collection-menu.webp" alt="曲集菜单" width="804" height="1748" loading="lazy"></a><figcaption>曲集菜单</figcaption></figure>
+<figure><a href="images/collection-pick.webp" aria-label="放大查看选择曲目"><img src="images/collection-pick.webp" alt="选择曲目" width="804" height="1748" loading="lazy"></a><figcaption>选择曲目</figcaption></figure>
+<figure><a href="images/detail-menu.webp" aria-label="放大查看曲目详情菜单"><img src="images/detail-menu.webp" alt="曲目详情菜单" width="804" height="1748" loading="lazy"></a><figcaption>曲目详情菜单</figcaption></figure>
+</div>
+</section>
+<section id="profile">
+<div class="heading"><h2>个人中心</h2><a href="#top">回顶部 ↑</a></div>
+<div class="gallery">
+<figure><a href="images/profile.webp" aria-label="放大查看个人中心"><img src="images/profile.webp" alt="个人中心" width="804" height="1748" loading="lazy"></a><figcaption>个人中心</figcaption></figure>
+<figure><a href="images/profile-help.webp" aria-label="放大查看帮助与分享"><img src="images/profile-help.webp" alt="帮助与分享" width="804" height="1748" loading="lazy"></a><figcaption>帮助与分享</figcaption></figure>
+<figure><a href="images/settings.webp" aria-label="放大查看应用设置"><img src="images/settings.webp" alt="应用设置" width="804" height="1748" loading="lazy"></a><figcaption>应用设置</figcaption></figure>
+<figure><a href="images/edit.webp" aria-label="放大查看编辑资料"><img src="images/edit.webp" alt="编辑资料" width="804" height="1748" loading="lazy"></a><figcaption>编辑资料</figcaption></figure>
+<figure><a href="images/feedback.webp" aria-label="放大查看问题反馈"><img src="images/feedback.webp" alt="问题反馈" width="804" height="1748" loading="lazy"></a><figcaption>问题反馈</figcaption></figure>
+<figure><a href="images/guide.webp" aria-label="放大查看认识 MelPal"><img src="images/guide.webp" alt="认识 MelPal" width="804" height="1748" loading="lazy"></a><figcaption>认识 MelPal</figcaption></figure>
+<figure><a href="images/privacy.webp" aria-label="放大查看本地数据与隐私"><img src="images/privacy.webp" alt="本地数据与隐私" width="804" height="1748" loading="lazy"></a><figcaption>本地数据与隐私</figcaption></figure>
+<figure><a href="images/changes.webp" aria-label="放大查看更新日志"><img src="images/changes.webp" alt="更新日志" width="804" height="1748" loading="lazy"></a><figcaption>更新日志</figcaption></figure>
+<figure><a href="images/share.webp" aria-label="放大查看分享给好友"><img src="images/share.webp" alt="分享给好友" width="804" height="1748" loading="lazy"></a><figcaption>分享给好友</figcaption></figure>
+</div>
+</section>
+<section id="plans">
+<div class="heading"><h2>计划与日历</h2><a href="#top">回顶部 ↑</a></div>
+<div class="gallery">
+<figure><a href="images/plans.webp" aria-label="放大查看今日计划"><img src="images/plans.webp" alt="今日计划" width="804" height="1748" loading="lazy"></a><figcaption>今日计划</figcaption></figure>
+<figure><a href="images/plans-empty.webp" aria-label="放大查看今日无待练计划"><img src="images/plans-empty.webp" alt="今日无待练计划" width="804" height="1748" loading="lazy"></a><figcaption>今日无待练计划</figcaption></figure>
+<figure><a href="images/plans-first.webp" aria-label="放大查看还没有计划"><img src="images/plans-first.webp" alt="还没有计划" width="804" height="1748" loading="lazy"></a><figcaption>还没有计划</figcaption></figure>
+<figure><a href="images/calendar-week.webp" aria-label="放大查看练习日历 · 周"><img src="images/calendar-week.webp" alt="练习日历 · 周" width="804" height="1748" loading="lazy"></a><figcaption>练习日历 · 周</figcaption></figure>
+<figure><a href="images/calendar-month.webp" aria-label="放大查看练习日历 · 月"><img src="images/calendar-month.webp" alt="练习日历 · 月" width="804" height="1748" loading="lazy"></a><figcaption>练习日历 · 月</figcaption></figure>
+<figure><a href="images/calendar-month-empty.webp" aria-label="放大查看当日无练习记录"><img src="images/calendar-month-empty.webp" alt="当日无练习记录" width="804" height="1748" loading="lazy"></a><figcaption>当日无练习记录</figcaption></figure>
+</div>
+</section>
+<section id="library">
+<div class="heading"><h2>练习库与曲目详情</h2><a href="#top">回顶部 ↑</a></div>
+<div class="gallery">
+<figure><a href="images/library.webp" aria-label="放大查看练习库"><img src="images/library.webp" alt="练习库" width="804" height="1748" loading="lazy"></a><figcaption>练习库</figcaption></figure>
+<figure><a href="images/library-filter.webp" aria-label="放大查看筛选结果"><img src="images/library-filter.webp" alt="筛选结果" width="804" height="1748" loading="lazy"></a><figcaption>筛选结果</figcaption></figure>
+<figure><a href="images/collection-batch.webp" aria-label="放大查看曲集多选"><img src="images/collection-batch.webp" alt="曲集多选" width="804" height="1748" loading="lazy"></a><figcaption>曲集多选</figcaption></figure>
+<figure><a href="images/detail.webp" aria-label="放大查看曲目详情 · 默认封面"><img src="images/detail.webp" alt="曲目详情 · 默认封面" width="804" height="1748" loading="lazy"></a><figcaption>曲目详情 · 默认封面</figcaption></figure>
+<figure><a href="images/detail-poster.webp" aria-label="放大查看曲目详情 · 视频封面"><img src="images/detail-poster.webp" alt="曲目详情 · 视频封面" width="804" height="1748" loading="lazy"></a><figcaption>曲目详情 · 视频封面</figcaption></figure>
+</div>
+<div class="gallery wide">
+<figure><a href="images/landscape.webp" aria-label="放大查看横屏练习库"><img src="images/landscape.webp" alt="横屏练习库" width="1748" height="804" loading="lazy"></a><figcaption>横屏练习库</figcaption></figure>
+<figure><a href="images/landscape-menu.webp" aria-label="放大查看横屏菜单"><img src="images/landscape-menu.webp" alt="横屏菜单" width="1748" height="804" loading="lazy"></a><figcaption>横屏菜单</figcaption></figure>
+</div>
+</section>
+<section id="import">
+<div class="heading"><h2>导入曲目</h2><a href="#top">回顶部 ↑</a></div>
+<div class="gallery four">
+<figure><a href="images/link.webp" aria-label="放大查看视频链接"><img src="images/link.webp" alt="视频链接" width="804" height="1748" loading="lazy"></a><figcaption>视频链接</figcaption></figure>
+<figure><a href="images/empty.webp" aria-label="放大查看选择本地文件"><img src="images/empty.webp" alt="选择本地文件" width="804" height="1748" loading="lazy"></a><figcaption>选择本地文件</figcaption></figure>
+<figure><a href="images/local.webp" aria-label="放大查看使用默认封面"><img src="images/local.webp" alt="使用默认封面" width="804" height="1748" loading="lazy"></a><figcaption>使用默认封面</figcaption></figure>
+<figure><a href="images/poster.webp" aria-label="放大查看使用视频封面"><img src="images/poster.webp" alt="使用视频封面" width="804" height="1748" loading="lazy"></a><figcaption>使用视频封面</figcaption></figure>
+</div>
+</section>
+<footer><a href="../#latest">← 全部审查记录</a><span>页面内容均为示例数据</span></footer>
+</main>
+</body>
+</html>
