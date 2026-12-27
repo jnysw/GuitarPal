@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>用户 ID 与更换头像 · MelPal</title>
+<style>
+:root{color-scheme:dark;--ink:#fcfcfc;--accent:#95fa72;--sub:#bcbccd;--rule:#ffffff21}
+*{box-sizing:border-box}
+body{margin:0;background:#111218;color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{max-width:980px;width:91%;margin:auto;padding:24px 0 52px}
+h1,h2,p,figure{margin:0}
+h1,h2{font-weight:600;line-height:1.3;letter-spacing:-.02em}
+h1{font-size:clamp(28px,4vw,38px)}
+h2{font-size:clamp(22px,3vw,29px)}
+a{color:var(--accent);text-decoration:none}
+a:hover,a:focus-visible{text-decoration:underline;text-underline-offset:4px}
+a:focus-visible,video:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+header,nav,footer,.heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px 16px}
+header,nav,footer,p,figcaption,.heading a{font-size:14px;color:var(--sub)}
+nav{margin:14px 0 20px;justify-content:flex-start;gap:0 22px}
+nav a{color:var(--ink);padding:11px 0}
+nav a:first-child{color:var(--accent)}
+p{margin-top:8px}
+section{scroll-margin-top:20px}
+section+section,footer{margin-top:42px;padding-top:28px;border-top:1px solid var(--rule)}
+.stage,.gallery,.states{display:grid;align-items:start;gap:26px 20px}
+.stage,.gallery{margin-top:22px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.stage{grid-template-columns:minmax(0,34%) minmax(0,1fr);align-items:center;gap:6%}
+.states{gap:clamp(16px,3vw,28px)}
+.gallery.four{grid-template-columns:repeat(4,minmax(0,1fr))}
+#park video{max-width:none}
+.gallery.wide{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:30px}
+.wide img{aspect-ratio:1748/804}
+.wide figure a{border-radius:4.6% / 10%}
+img,video{display:block;width:100%;height:auto;aspect-ratio:804/1748}
+video{margin:auto;max-width:31vh;max-width:31svh;background:#07070a;object-fit:contain;border-radius:10% / 4.6%}
+figure{min-width:0}
+figure a{display:block;cursor:zoom-in;border-radius:10% / 4.6%;overflow:hidden}
+figure a:hover{outline:1px solid var(--accent);outline-offset:3px}
+figcaption{text-align:center;margin-top:10px}
+.states figure a{aspect-ratio:804/136;border-radius:12px}
+.states img{transform:translateY(calc(-100% * 232 / 1748))}
+.states figcaption{text-align:left;margin-top:6px}
+@media(max-width:700px){
+ main{padding:18px 0 36px}
+ nav{margin:8px 0 14px;column-gap:16px}
+ .stage{grid-template-columns:1fr;gap:24px}
+ .states{gap:14px}
+ .gallery,.gallery.four{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 12px}
+ #park .demo{grid-column:1/-1;width:min(100%,280px);width:min(100%,34svh);justify-self:center}
+ .gallery.wide{grid-template-columns:1fr;margin-top:20px}
+ .gallery figcaption{font-size:13px;margin-top:8px}
+ section+section,footer{margin-top:28px;padding-top:22px}
+}
+h1{margin-top:20px}.gallery img,.detail img{aspect-ratio:auto}.gallery.pair{grid-template-columns:repeat(2,minmax(0,1fr));max-width:690px;margin:24px auto}.narrow{width:79.6%;margin:0 auto}.gallery .detail a,.detail a{border-radius:9px}.closeups{width:min(100%,530px);margin:18px auto 0;display:grid;gap:18px}.detail figcaption{color:var(--sub);margin-top:5px}.cardpair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}.cardpair .detail{align-self:start}.cardpair .detail:last-child{width:78.2%;margin-inline:auto}@media(max-width:700px){.cardpair{grid-template-columns:1fr}.gallery,.gallery.four,.gallery.pair{grid-template-columns:1fr}.gallery figure{width:100%;max-width:390px;margin:auto}.gallery figure.narrow{max-width:310px;width:79.6%}h1{font-size:24px}}</style>
+</head>
+<body>
+<main id="top">
+<header><a href="../#latest">← MelPal 设计审查</a><time datetime="2026-12-27">2026 年 12 月 27 日</time></header>
+<nav aria-label="查看页面"><a href="#id">用户 ID</a><a href="#avatar">更换头像</a><a href="#edit">全屏预览</a><a href="#profile">个人中心</a></nav><section id="id"><h1>用户 ID</h1><p>标签为 14 pt，格式说明为 12 pt，两者均使用苹方常规体。格式说明的不透明度为 45%。</p><div class="closeups"><figure class="detail"><a href="images/handle.webp"><img width="804" height="320" alt="用户 ID 与格式说明" src="images/handle.webp"></a><figcaption>用户 ID 与格式说明</figcaption></figure></div></section><section id="avatar"><h2>更换头像</h2><p>拖动条居中，底板延伸到屏幕底边。三个选项等高，间距均为 12 pt。</p><div class="closeups"><figure class="detail"><a href="images/modal.webp"><img width="804" height="648" alt="更换头像 · 底部安全区" src="images/modal.webp"></a><figcaption>更换头像 · 底部安全区</figcaption></figure></div></section><section id="edit"><h2>全屏预览</h2><div class="gallery four"><figure><a href="images/account-edit.webp"><img width="804" height="1748" alt="编辑账号资料" src="images/account-edit.webp"></a><figcaption>编辑账号资料</figcaption></figure><figure><a href="images/edit.webp"><img width="804" height="1748" alt="编辑本机资料" src="images/edit.webp"></a><figcaption>编辑本机资料</figcaption></figure><figure><a href="images/avatar-sheet.webp"><img width="804" height="1748" alt="更换头像 · 402 pt" src="images/avatar-sheet.webp"></a><figcaption>更换头像 · 402 pt</figcaption></figure><figure class="narrow"><a href="images/avatar-compact.webp"><img width="640" height="1136" alt="更换头像 · 320 pt" src="images/avatar-compact.webp"></a><figcaption>更换头像 · 320 pt</figcaption></figure></div></section><section id="profile"><h2>个人中心</h2><p>练习进度的底色随背景渐变，昵称保持单行。点击图片可查看原图。</p><div class="closeups"><figure class="detail"><a href="images/card-profile-empty.webp"><img width="752" height="356" alt="暂无练习记录" src="images/card-profile-empty.webp"></a><figcaption>暂无练习记录</figcaption></figure><figure class="detail"><a href="images/card-profile.webp"><img width="752" height="356" alt="已有练习记录" src="images/card-profile.webp"></a><figcaption>已有练习记录</figcaption></figure></div><div class="cardpair"><figure class="detail"><a href="images/card-profile-long-wide.webp"><img width="752" height="356" alt="长昵称 · 402 pt" src="images/card-profile-long-wide.webp"></a><figcaption>长昵称 · 402 pt</figcaption></figure><figure class="detail"><a href="images/card-profile-long.webp"><img width="588" height="324" alt="长昵称 · 320 pt" src="images/card-profile-long.webp"></a><figcaption>长昵称 · 320 pt</figcaption></figure></div></section><footer><span>MelPal · 示例资料</span><a href="#top">返回顶部 ↑</a></footer></main></body></html>
