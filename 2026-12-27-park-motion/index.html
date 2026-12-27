@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>首页导入与公园动效 · MelPal</title>
+<style>
+:root{color-scheme:dark;--ink:#fafafd;--muted:#b6b6c6;--green:#95fa72;--rule:#343544}
+*{box-sizing:border-box}
+body{margin:0;background:#111218;color:var(--ink);font:16px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+main{width:min(940px,90%);margin:0 auto;padding:28px 0 64px}
+a{color:inherit;text-decoration:none}
+a:hover,a:focus-visible{color:var(--green);text-decoration:underline;text-underline-offset:4px}
+a:focus-visible,video:focus-visible{outline:2px solid var(--green);outline-offset:5px}
+nav,header,.heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;column-gap:14px}
+nav{color:var(--muted);font-size:14px}
+nav a{color:var(--green)}
+header{margin:24px 0 30px}
+h1,h2,h3,p,figure{margin:0}
+h1{font-size:clamp(25px,4.2vw,36px);letter-spacing:-.025em}
+h2{font-size:21px}
+h3{font-size:18px;font-weight:500}
+p,figcaption,.heading a{color:var(--muted);font-size:14px}
+.videos,.shots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+article{min-width:0;text-align:center}
+article p{margin:3px 0 16px}
+video,img{display:block;height:auto;width:100%;aspect-ratio:402/874;object-fit:contain;border-radius:10% / 4.6%;background:#08090f}
+video{max-width:30vh;max-width:29.85svh;margin:auto}
+.heading{border-top:1px solid var(--rule);margin:48px 0 20px;padding-top:24px}
+.shots{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.shots a{display:block;cursor:zoom-in;border-radius:10% / 4.6%}
+.shots a:hover{outline:1px solid var(--green);outline-offset:3px}
+figcaption{text-align:center;margin-top:10px}
+@media(max-width:660px){
+ main{padding:22px 0 42px}
+ .videos{grid-template-columns:1fr;gap:40px}
+ header{margin:18px 0 24px;display:block}
+ header p{margin-top:4px}
+ .shots{grid-template-columns:repeat(2,minmax(0,1fr));gap:22px 12px}
+ .heading{margin:36px 0 18px;padding-top:22px}
+ h2{font-size:18px}
+}
+</style>
+</head>
+<body>
+<main>
+<nav><a href="../#latest">← MelPal 设计审查</a><time datetime="2026-12-27">2026 年 12 月 27 日</time></nav>
+<header><h1>首页导入与公园动效</h1><p>视频和截图均使用示例数据</p></header>
+<section class="videos" aria-label="交互视频">
+<article>
+<h3>首页与粘贴链接</h3>
+<p>打开弹窗，粘贴、清空并收起。</p>
+<video aria-label="粘贴链接演示" controls playsinline muted preload="metadata" poster="images/home.webp" src="home.mp4"><a href="home.mp4">播放首页视频</a></video>
+</article>
+<article>
+<h3>音乐伙伴</h3>
+<p>音符漂浮，轻点树冠，切换伙伴动作。</p>
+<video aria-label="公园动效演示" controls playsinline muted preload="metadata" poster="images/park.webp" src="park.mp4"><a href="park.mp4">播放公园视频</a></video>
+</article>
+</section>
+<section id="today">
+<div class="heading"><h2>首页与练习库</h2><a href="home.mp4">单独播放视频 ↗</a></div>
+<div class="shots">
+<figure><a href="images/home.webp" aria-label="放大查看今日练习与卡片间距"><img src="images/home.webp" width="804" height="1748" alt="今日练习与卡片间距"></a><figcaption>今日练习与卡片间距</figcaption></figure>
+<figure><a href="images/paste.webp" aria-label="放大查看粘贴链接"><img src="images/paste.webp" width="804" height="1748" alt="粘贴链接"></a><figcaption>粘贴链接</figcaption></figure>
+<figure><a href="images/input.webp" aria-label="放大查看已输入链接"><img src="images/input.webp" width="804" height="1748" alt="已输入链接"></a><figcaption>已输入链接</figcaption></figure>
+<figure><a href="images/empty-search.webp" aria-label="放大查看未找到匹配内容"><img src="images/empty-search.webp" width="804" height="1748" alt="未找到匹配内容"></a><figcaption>未找到匹配内容</figcaption></figure>
+</div>
+</section>
+<section id="park">
+<div class="heading"><h2>公园与伙伴投影</h2><a href="park.mp4">单独播放视频 ↗</a></div>
+<div class="shots">
+<figure><a href="images/park.webp" aria-label="放大查看自由活动"><img src="images/park.webp" width="804" height="1748" alt="自由活动"></a><figcaption>自由活动</figcaption></figure>
+<figure><a href="images/read.webp" aria-label="放大查看轻点树冠"><img src="images/read.webp" width="804" height="1748" alt="轻点树冠"></a><figcaption>轻点树冠</figcaption></figure>
+<figure><a href="images/guitar.webp" aria-label="放大查看弹奏吉他"><img src="images/guitar.webp" width="804" height="1748" alt="弹奏吉他"></a><figcaption>弹奏吉他</figcaption></figure>
+<figure><a href="images/task.webp" aria-label="放大查看伙伴任务"><img src="images/task.webp" width="804" height="1748" alt="伙伴任务"></a><figcaption>伙伴任务</figcaption></figure>
+</div>
+</section>
+</main>
+<script>
+const clips = document.querySelectorAll('video');
+for (const clip of clips) clip.addEventListener('play', () => {
+  for (const other of clips) if (other !== clip) other.pause();
+});
+</script>
+</body>
+</html>
