@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>MelPal · 练习计划与曲目详情</title>
+<style>
+*{box-sizing:border-box}
+html{color-scheme:dark;background:#0c0d14;color:#f8f8fc;--muted:#b9b9cf;--green:#a5ff90;font:16px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif}
+body,h1,h2,figure,p{margin:0}
+main{width:min(1140px,92vw);margin:auto}
+a{color:var(--green);text-decoration:none}
+a:hover{color:white}
+header{padding:32px 0 17px}
+header div,nav,footer,dialog header,figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header div,footer,nav span{font-size:14px;color:var(--muted)}
+h1{font-size:clamp(27px,4vw,42px);line-height:1.3;letter-spacing:-.03em;margin:18px 0 9px}
+p{color:#c5c5d6}
+nav{position:sticky;top:0;padding:10px 0 13px;background:#0c0d14ee;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);z-index:2;border-bottom:1px solid #ffffff20}
+nav div{display:flex;background:#20202c;border-radius:28px;padding:3px}
+button{font:inherit;cursor:pointer;border:none;padding:0;background:none;color:inherit}
+nav button,dialog button{padding:6px 16px;border-radius:25px;color:#cccce0;font-size:14px}
+nav [aria-pressed=true]{background:#efeff7;color:#171721;font-weight:600}
+button:focus-visible,a:focus-visible{outline:3px solid var(--green);outline-offset:4px}
+section{display:grid;gap:18px;grid-template-columns:1fr 1fr 2.12fr;margin:22px auto 36px;align-items:start}
+[data-view=both] .portrait{grid-row:span 2}
+[data-view=both] .landscape{grid-column:3}
+[data-view=portrait] {max-width:808px;grid-template-columns:1fr 1fr}
+[data-view=landscape]{grid-template-columns:1fr;max-width:924px}
+[data-view=portrait] .landscape,[data-view=landscape] .portrait{display:none}
+figcaption{font-size:15px;font-weight:500;margin:0 1px 9px;color:#dfdfed}
+figcaption span{font-size:13px;color:var(--muted);font-weight:400}
+figure button{width:100%;display:block;cursor:zoom-in;border-radius:18px}
+img{display:block;width:100%;height:auto;border-radius:18px}
+footer{border-top:1px solid #ffffff20;padding:18px 0 32px;flex-wrap:wrap}
+dialog{background:transparent;color:#f8f8fc;margin:auto;border:none;padding:0;max-height:none;max-width:none}
+dialog::backdrop{background:#060710ed}
+dialog header{padding:0 0 12px}
+dialog button{background:#292a3a}
+dialog img{max-width:94vw;width:auto;max-height:calc(96vh - 61px);max-height:calc(96dvh - 61px);object-fit:contain;cursor:zoom-out}
+body:has(dialog[open]){overflow:hidden}
+h2{font-size:clamp(21px,3vw,25px);margin:25px 0 5px}
+h2 span{color:var(--green);margin-right:12px;font-size:.88em;font-variant-numeric:tabular-nums}
+.details[data-view=both]{grid-template-columns:1fr 4.7fr}
+.details[data-view=both] .portrait,.details[data-view=both] .landscape{grid-area:auto}
+.details[data-view=portrait]{grid-template-columns:1fr;max-width:395px}
+@media(max-width:850px){
+  .details[data-view=both]{grid-template-columns:1fr}
+  .details[data-view=both] .portrait{max-width:390px;width:100%;margin:auto}
+  [data-view=both]{grid-template-columns:repeat(2,minmax(0,1fr))}
+  [data-view=both] .portrait{grid-row:auto}
+  [data-view=both] .landscape{grid-column:1/-1}
+}
+@media(max-width:560px){
+  header{padding:23px 0 14px}
+  nav span{font-size:12px}
+  nav button{padding:6px 13px}
+  p{font-size:15px}
+  section{gap:20px 12px}
+  figcaption{font-size:14px;margin-bottom:7px;gap:4px}
+  figcaption span{font-size:11px}
+  [data-view=portrait]{grid-template-columns:1fr}
+  img,figure button{border-radius:13px}
+  footer{font-size:12px}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><a href="../index.html#latest">MelPal · 设计审查记录</a><time datetime="2026-12-29">2026 年 12 月 29 日</time></div>
+  <h1>练习计划与曲目详情</h1>
+  <p>两组页面，六张截图。可按屏幕方向筛选，也可点按截图放大查看。</p>
+</header>
+<nav aria-label="筛选屏幕方向">
+  <div>
+    <button data-mode="both" aria-pressed="true">全部</button>
+    <button data-mode="portrait" aria-pressed="false">竖屏</button>
+    <button data-mode="landscape" aria-pressed="false">横屏</button>
+  </div>
+  <span>模拟数据</span>
+</nav>
+<h2><span>01</span>练习计划</h2>
+<p>计划卡保留毛玻璃效果，卡内按钮改用均匀的半透明填充。重点查看「更多」与「补记练习」的右侧边缘。</p>
+<section aria-label="练习计划页面截图" data-view="both">
+  <figure class="portrait">
+    <figcaption>待完成 <span>竖屏</span></figcaption>
+    <button><img width="804" height="1748" src="images/portrait.png" alt="待完成计划竖屏，首张计划卡的更多、继续练习、成果录音和补记练习"></button>
+  </figure>
+  <figure class="portrait">
+    <figcaption>全部计划 <span>竖屏</span></figcaption>
+    <button><img width="804" height="1748" src="images/portrait-all.png" alt="全部计划竖屏，三张计划卡右上角的更多按钮"></button>
+  </figure>
+  <figure class="landscape">
+    <figcaption>待完成 <span>横屏</span></figcaption>
+    <button><img width="1748" height="804" src="images/landscape.png" alt="待完成计划横屏，滑动至第一张卡片完整显示"></button>
+  </figure>
+  <figure class="landscape">
+    <figcaption>全部计划 <span>横屏</span></figcaption>
+    <button><img width="1748" height="804" src="images/landscape-all.png" alt="全部计划横屏，第一张计划卡的更多按钮"></button>
+  </figure>
+</section>
+<h2><span>02</span>曲目详情</h2>
+<p>封面加载时显示示例插画。查看「编辑计划」和「打开原文」的图标、文字与底色。</p>
+<section class="details" aria-label="曲目详情页面截图" data-view="both">
+  <figure class="portrait">
+    <figcaption>曲目详情 <span>竖屏</span></figcaption>
+    <button><img width="804" height="1748" src="images/song.png" alt="晚风寄语竖屏封面插画与开始练习、编辑计划、打开原文三个按钮"></button>
+  </figure>
+  <figure class="landscape">
+    <figcaption>曲目详情 <span>横屏</span></figcaption>
+    <button><img width="1748" height="804" src="images/song-wide.png" alt="晚风寄语横屏封面插画与开始练习、编辑计划、打开原文三个按钮"></button>
+  </figure>
+</section>
+<h2><span>03</span>改名与键盘</h2>
+<p>双击计划名称后，键盘弹出和收起时会保留正在编辑的内容。小屏练习页收起播放条时也会保留录音草稿的光标。演奏回听时，收起键盘后可以再点铅笔继续改名。</p>
+<p style="font-size:14px;color:var(--muted);margin:10px 0 30px">以上输入场景已用 Flutter 模拟键盘测试，尚未在实体手机上复核。</p>
+<footer><span>402 × 874 与 874 × 402</span><a href="../index.html#latest">返回审查记录</a></footer>
+</main>
+<dialog aria-labelledby="detail"><header><strong id="detail"></strong><button autofocus>关闭</button></header><img alt=""></dialog>
+<script>
+const gallery = document.querySelector('section');
+const choices = document.querySelectorAll('[data-mode]');
+choices.forEach(button => button.onclick = () => {
+  document.querySelectorAll('section').forEach(section => section.dataset.view = button.dataset.mode);
+  choices.forEach(item => item.setAttribute('aria-pressed', String(button === item)));
+  if (gallery.getBoundingClientRect().top < 60) {
+    window.scrollTo(0, window.scrollY + gallery.getBoundingClientRect().top - document.querySelector('nav').offsetHeight - 22);
+  }
+});
+const dialog = document.querySelector('dialog');
+const zoom = dialog.querySelector('img');
+document.querySelectorAll('figure button').forEach(button => button.onclick = () => {
+  const image = button.querySelector('img');
+  zoom.src = image.src;
+  zoom.alt = image.alt;
+  document.querySelector('#detail').textContent = button.previousElementSibling.textContent;
+  dialog.showModal();
+});
+dialog.onclick = e => { if (e.target !== dialog.querySelector('strong')) dialog.close(); };
+</script>
+</body>
+</html>
