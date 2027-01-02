@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>MelPal · 录音、删除与演奏入口</title>
+<style>
+*{box-sizing:border-box}
+html{color-scheme:dark;background:#0c0d14;color:#f8f8fc;--muted:#b9b9cf;--green:#a5ff90;font:16px/1.65 -apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC",sans-serif}
+body,h1,h2,figure,p{margin:0}
+main{width:min(1140px,92vw);margin:auto}
+a{color:var(--green);text-decoration:none}
+a:hover{color:white}
+header{padding:32px 0 17px}
+header div,nav,footer,dialog header,figcaption{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header div,footer,nav span{font-size:14px;color:var(--muted)}
+h1{font-size:clamp(27px,4vw,42px);line-height:1.3;letter-spacing:-.03em;margin:18px 0 9px}
+p{color:#c5c5d6}
+nav{position:sticky;top:0;padding:10px 0 13px;background:#0c0d14ee;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);z-index:2;border-bottom:1px solid #ffffff20}
+nav div{display:flex;background:#20202c;border-radius:28px;padding:3px}
+button{font:inherit;cursor:pointer;border:none;padding:0;background:none;color:inherit}
+nav button,dialog button{padding:6px 16px;border-radius:25px;color:#cccce0;font-size:14px}
+nav [aria-pressed=true]{background:#efeff7;color:#171721;font-weight:600}
+button:focus-visible,a:focus-visible{outline:3px solid var(--green);outline-offset:4px}
+section{display:grid;gap:18px;grid-template-columns:1fr 1fr 2.12fr;margin:22px auto 36px;align-items:start}
+[data-view=both] .portrait{grid-row:span 2}
+[data-view=both] .landscape{grid-column:3}
+[data-view=portrait] {max-width:808px;grid-template-columns:1fr 1fr}
+[data-view=landscape]{grid-template-columns:1fr;max-width:924px}
+[data-view=portrait] .landscape,[data-view=landscape] .portrait{display:none}
+figcaption{font-size:15px;font-weight:500;margin:0 1px 9px;color:#dfdfed}
+figcaption span{font-size:13px;color:var(--muted);font-weight:400}
+figure button{width:100%;display:block;cursor:zoom-in;border-radius:18px}
+img{display:block;width:100%;height:auto;border-radius:18px}
+footer{border-top:1px solid #ffffff20;padding:18px 0 32px;flex-wrap:wrap}
+dialog{background:transparent;color:#f8f8fc;margin:auto;border:none;padding:0;max-height:none;max-width:none}
+dialog::backdrop{background:#060710ed}
+dialog header{padding:0 0 12px}
+dialog button{background:#292a3a}
+dialog img{max-width:94vw;width:auto;max-height:calc(96vh - 61px);max-height:calc(96dvh - 61px);object-fit:contain;cursor:zoom-out}
+body:has(dialog[open]){overflow:hidden}
+h2{font-size:clamp(21px,3vw,25px);margin:25px 0 5px}
+h2 span{color:var(--green);margin-right:12px;font-size:.88em;font-variant-numeric:tabular-nums}
+.details[data-view=both]{grid-template-columns:1fr 4.7fr}
+.details[data-view=both] .portrait,.details[data-view=both] .landscape{grid-area:auto}
+.details[data-view=portrait]{grid-template-columns:1fr;max-width:395px}
+@media(max-width:850px){
+  .details[data-view=both]{grid-template-columns:1fr}
+  .details[data-view=both] .portrait{max-width:390px;width:100%;margin:auto}
+  [data-view=both]{grid-template-columns:repeat(2,minmax(0,1fr))}
+  [data-view=both] .portrait{grid-row:auto}
+  [data-view=both] .landscape{grid-column:1/-1}
+}
+@media(max-width:560px){
+  header{padding:23px 0 14px}
+  nav span{font-size:12px}
+  nav button{padding:6px 13px}
+  p{font-size:15px}
+  section{gap:20px 12px}
+  figcaption{font-size:14px;margin-bottom:7px;gap:4px}
+  figcaption span{font-size:11px}
+  [data-view=portrait]{grid-template-columns:1fr}
+  img,figure button{border-radius:13px}
+  footer{font-size:12px}
+}
+
+section.details[data-view=both]{grid-template-columns:minmax(0,1fr) minmax(0,3fr)}
+section.details[data-view=both] .landscape{align-self:center}
+@media(max-width:850px){section.details[data-view=both]{grid-template-columns:1fr}}
+@media(min-width:851px){.details[data-view=both] .landscape{margin-top:5px}}
+figcaption{font-variant-numeric:tabular-nums}
+.note{font-size:14px;color:var(--muted);margin:12px 0 30px}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><a href="../index.html#latest">MelPal · 设计审查记录</a><time datetime="2027-01-02">2027 年 1 月 2 日</time></div>
+  <h1>录音、删除与演奏入口</h1>
+  <p>三处调整，八张横竖屏截图。可按屏幕方向筛选，点按图片放大查看。</p>
+</header>
+<nav aria-label="筛选屏幕方向">
+  <div>
+    <button data-mode="both" aria-pressed="true">全部</button>
+    <button data-mode="portrait" aria-pressed="false">竖屏</button>
+    <button data-mode="landscape" aria-pressed="false">横屏</button>
+  </div>
+  <span>模拟数据</span>
+</nav>
+<h2><span>01</span>录音时返回</h2>
+<p>点「继续录音」或关闭弹窗，当前录音会继续。点「停止并回听」，会保留草稿并打开「对比并保存」。</p>
+<section class="details" aria-label="录音时返回" data-view="both">
+  <figure class="portrait">
+    <figcaption>练习台录音 <span>竖屏</span></figcaption>
+    <button><img width="804" height="1748" src="images/record-p.png" alt="竖屏，录音退出确认，左侧继续录音，右侧停止并回听"></button>
+  </figure>
+  <figure class="landscape">
+    <figcaption>练习台录音 <span>横屏</span></figcaption>
+    <button><img width="1748" height="804" src="images/record-l.png" alt="横屏，录音退出确认，左侧继续录音，右侧停止并回听"></button>
+  </figure>
+</section>
+<h2><span>02</span>删除曲目</h2>
+<p>删除前显示会一并删除的练习计划数量和受影响的曲集。练习记录和录音会保留，但原曲目下的回听入口也会消失。仅整理曲集时，可选「移出曲集」。</p>
+<section aria-label="删除曲目" data-view="both">
+  <figure class="portrait">
+    <figcaption>单首删除 <span>竖屏</span></figcaption>
+    <button><img width="804" height="1748" src="images/delete-p.png" alt="竖屏，曲目详情删除提示，关联一个练习计划"></button>
+  </figure>
+  <figure class="portrait">
+    <figcaption>批量删除 <span>竖屏</span></figcaption>
+    <button><img width="804" height="1748" src="images/batch-p.png" alt="竖屏，批量删除两首曲目，关联两个练习计划"></button>
+  </figure>
+  <figure class="landscape">
+    <figcaption>单首删除 <span>横屏</span></figcaption>
+    <button><img width="1748" height="804" src="images/delete-l.png" alt="横屏，曲目详情删除提示，关联一个练习计划"></button>
+  </figure>
+  <figure class="landscape">
+    <figcaption>批量删除 <span>横屏</span></figcaption>
+    <button><img width="1748" height="804" src="images/batch-l.png" alt="横屏，批量删除两首曲目，关联两个练习计划"></button>
+  </figure>
+</section>
+<h2><span>03</span>本地曲目的演奏入口</h2>
+<p>点「进入演奏空间」会带着当前歌曲打开「准备伴奏」，不用重新选曲。Start 仍可继续练习，有原网页的曲目保留「打开原文」。</p>
+<section class="details" aria-label="本地曲目的演奏入口" data-view="both">
+  <figure class="portrait">
+    <figcaption>曲目详情 <span>竖屏</span></figcaption>
+    <button><img width="804" height="1748" src="images/song-p.png" alt="竖屏，本地曲目封面下方有开始练习、编辑计划和进入演奏空间"></button>
+  </figure>
+  <figure class="landscape">
+    <figcaption>曲目详情 <span>横屏</span></figcaption>
+    <button><img width="1748" height="804" src="images/song-l.png" alt="横屏，本地曲目封面下方有开始练习、编辑计划和进入演奏空间"></button>
+  </figure>
+</section>
+<p class="note">以上画面来自应用组件测试，使用模拟数据。尚未在实体手机上验证。</p>
+<footer><span>402 × 874 与 874 × 402</span><a href="../index.html#latest">返回审查记录</a></footer>
+</main>
+<dialog aria-labelledby="detail"><header><strong id="detail"></strong><button autofocus>关闭</button></header><img alt=""></dialog>
+<script>
+const gallery = document.querySelector('section');
+const choices = document.querySelectorAll('[data-mode]');
+choices.forEach(button => button.onclick = () => {
+  document.querySelectorAll('section').forEach(section => section.dataset.view = button.dataset.mode);
+  choices.forEach(item => item.setAttribute('aria-pressed', String(button === item)));
+  if (gallery.getBoundingClientRect().top < 60) {
+    window.scrollTo(0, window.scrollY + gallery.getBoundingClientRect().top - document.querySelector('nav').offsetHeight - 22);
+  }
+});
+const dialog = document.querySelector('dialog');
+const zoom = dialog.querySelector('img');
+document.querySelectorAll('figure button').forEach(button => button.onclick = () => {
+  const image = button.querySelector('img');
+  zoom.src = image.src;
+  zoom.alt = image.alt;
+  document.querySelector('#detail').textContent = button.previousElementSibling.textContent;
+  dialog.showModal();
+});
+dialog.onclick = e => { if (e.target !== dialog.querySelector('strong')) dialog.close(); };
+</script>
+</body>
+</html>
